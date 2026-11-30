@@ -4,7 +4,7 @@ import { db, docs, productMembers, products, projects, sprints, tasks, users } f
 
 export async function getActiveProducts() {
   return db
-    .select({ id: products.id, name: products.name })
+    .select({ id: products.id, name: products.name, pipelineClosed: products.pipelineClosed })
     .from(products)
     .where(eq(products.archived, false))
     .orderBy(asc(products.name));

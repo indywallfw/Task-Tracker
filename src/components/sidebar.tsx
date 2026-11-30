@@ -68,6 +68,32 @@ function DocItem({ node, depth, defaultOpen = false }: { node: DocNode; depth: n
   );
 }
 
+function PipelineLinks({
+  productId,
+  pipeline,
+}: {
+  productId: string;
+  pipeline?: { version: string; name: string; kind: string; percent: number };
+}) {
+  const href = `/products/${productId}?tab=pipeline`;
+  return (
+    <>
+      <SubHead href={href}>{!pipeline || pipeline.kind === "update" ? "Update pipeline" : "Launch Readiness Pipeline"}</SubHead>
+      <NavLink href={href}>
+        {pipeline ? (
+          <>
+            🚀 {pipeline.version}
+            {pipeline.name ? ` ${pipeline.name}` : ""}
+            <span className="ml-1.5 text-xs text-stone-400">{pipeline.percent}%</span>
+          </>
+        ) : (
+          <span className="text-stone-400">🚀 Start the next update</span>
+        )}
+      </NavLink>
+    </>
+  );
+}
+
 function SubHead({ href, children, action }: { href: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between px-2 pt-1.5 text-[11px] font-medium uppercase tracking-wide text-stone-400">
@@ -84,11 +110,13 @@ export function Sidebar({
   projects,
   products,
   docTree,
+  pipelines,
 }: {
   user: CurrentUser;
   projects: { id: string; name: string; key: string; productId: string | null; sprintTracker: boolean }[];
-  products: { id: string; name: string }[];
+  products: { id: string; name: string; pipelineClosed: boolean }[];
   docTree: DocNode[];
+  pipelines: { productId: string; version: string; name: string; kind: string; percent: number }[];
 }) {
   const productIds = new Set(products.map((p) => p.id));
   // projects of an archived product are listed with the loose ones so they stay reachable
@@ -215,6 +243,7 @@ export function Sidebar({
                         {p.name}
                       </NavLink>
                     ))}
+                  {!prod.pipelineClosed && <PipelineLinks productId={prod.id} pipeline={pipelines.find((x) => x.productId === prod.id)} />}
                   <SubHead
                     href={`/products/${prod.id}?tab=docs`}
                     action={

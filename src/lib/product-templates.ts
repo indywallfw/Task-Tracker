@@ -1,6 +1,6 @@
 import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
-import { db, products, projects, sprints } from "@/db";
+import { db, products, projects, releases, sprints } from "@/db";
 import { insertTask } from "@/lib/task-service";
 
 /** Starter pieces that can be created together with a new product. */
@@ -17,13 +17,25 @@ export const PRODUCT_TEMPLATES = [
   },
   {
     value: "launch",
-    label: "Launch Readiness Pipeline",
-    hint: "A Launch Readiness Pipeline project with the launch gates, from feature freeze to go / no-go",
+    label: "Launch checklist",
+    hint: "The standard launch tasks (QA, security, billing, legal, docs, marketing, go / no-go) in a Launch & Go-to-Market project, staged by gate in the pipeline",
   },
 ] as const;
 export type ProductTemplate = (typeof PRODUCT_TEMPLATES)[number]["value"];
 
-const LAUNCH_FIELDS = ["Gate", "Category", "Exit criteria", "Effort", "Notes"];
+const LAUNCH_FIELDS = ["Category", "Exit criteria", "Effort", "Notes"];
+const LAUNCH_STAGES = ["1. Build", "2. Hardening", "3. Go-to-market", "4. Launch"];
+
+/** The product's first pipeline: version 1.0.0, a launch, with the standard gates. Does nothing if it has one. */
+export async function ensureLaunchPipeline(productId: string) {
+  const [existing] = await db.select({ id: releases.id }).from(releases).where(eq(releases.productId, productId)).limit(1);
+  if (existing) return existing.id;
+  const [r] = await db
+    .insert(releases)
+    .values({ productId, version: "1.0.0", name: "Launch", kind: "launch", status: "active", stages: LAUNCH_STAGES })
+    .returning({ id: releases.id });
+  return r.id;
+}
 const LAUNCH_TASKS: { title: string; gate: string; category: string; exit: string }[] = [
   { title: "Feature freeze: launch scope locked", gate: "1. Build", category: "Product", exit: "Every launch feature is merged and nothing new is added" },
   { title: "QA pass on the release candidate", gate: "1. Build", category: "Engineering", exit: "No open critical or high bugs" },
@@ -114,13 +126,14 @@ export async function seedProductTemplates(
   const pre = initials(product.name);
 
   if (want.has("launch")) {
-    const key = await freeKey(["LRP", `${pre}LRP`, `${pre}LR`]);
+    const releaseId = await ensureLaunchPipeline(product.id);
+    const key = await freeKey([`${pre}GTM`, `${pre}LCH`, "GTM"]);
     const [p] = await db
       .insert(projects)
       .values({
-        name: "Launch Readiness Pipeline",
+        name: "Launch & Go-to-Market",
         key,
-        description: `Everything that has to be true before ${product.name} launches, grouped into gates.`,
+        description: `Launch work for ${product.name}: hardening, billing, legal, docs and marketing. Staged by gate in the Launch Readiness Pipeline.`,
         status: "planned",
         productId: product.id,
         fields: LAUNCH_FIELDS,
@@ -132,7 +145,9 @@ export async function seedProductTemplates(
         projectId: p.id,
         title: t.title,
         creatorId: userId,
-        properties: { Gate: t.gate, Category: t.category, "Exit criteria": t.exit },
+        properties: { Category: t.category, "Exit criteria": t.exit },
+        releaseId,
+        stage: t.gate,
       });
     }
   }

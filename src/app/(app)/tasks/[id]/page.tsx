@@ -9,6 +9,8 @@ import { getActiveUsers } from "@/lib/data";
 import { PRIORITIES, STATUSES } from "@/lib/constants";
 import { addComment, deleteComment, deleteTask, updateTask } from "@/actions/tasks";
 import { updateTaskProperty } from "@/actions/task-properties";
+import { setTaskRelease, setTaskStage } from "@/actions/releases";
+import { releaseOptions } from "@/components/pipeline-tab";
 import { setTaskSprint } from "@/actions/products";
 import { ActionForm } from "@/components/action-form";
 import { AutoSubmitInput, AutoSubmitSelect, SubmitOnBlurTextarea } from "@/components/auto-submit";
@@ -65,6 +67,8 @@ export default async function TaskPage({ params }: PageProps<"/tasks/[id]">) {
     ? await db.select({ id: leads.id, company: leads.company }).from(leads).where(eq(leads.id, task.leadId))
     : [];
   const linkedDoc = docList.find((d) => d.id === task.linkedDocId);
+  const versions = await releaseOptions(project.productId);
+  const taskRelease = versions.find((r) => r.id === task.releaseId);
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-5 md:px-8 md:py-8 lg:flex-row lg:gap-10">
@@ -74,6 +78,7 @@ export default async function TaskPage({ params }: PageProps<"/tasks/[id]">) {
             {project.name}
           </Link>{" "}
           / <span className="font-mono">{project.key}-{task.number}</span>
+          {task.aliases.length > 0 && <span className="ml-2 text-xs">(formerly {task.aliases.join(", ")})</span>}
           {lead && (
             <>
               {" · for lead "}
@@ -104,10 +109,10 @@ export default async function TaskPage({ params }: PageProps<"/tasks/[id]">) {
           <div className="space-y-4">
             {thread.map((c) => (
               <div key={c.id} className="flex gap-3">
-                <Avatar name={c.author ?? "?"} size="md" />
+                <Avatar name={c.author ?? (c.body.startsWith("GitHub:") ? "GitHub" : "?")} size="md" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 text-xs text-stone-500">
-                    <span className="font-medium text-stone-700">{c.author ?? "Former user"}</span>
+                    <span className="font-medium text-stone-700">{c.author ?? (c.body.startsWith("GitHub:") ? "GitHub" : "Former user")}</span>
                     {c.createdAt.toLocaleString()}
                     {(c.authorId === user.id || user.role === "admin") && (
                       <form action={deleteComment} className="ml-auto">
@@ -173,6 +178,40 @@ export default async function TaskPage({ params }: PageProps<"/tasks/[id]">) {
                     {s.name}
                     {s.status === "active" ? " (active)" : s.status === "completed" ? " (completed)" : ""}
                   </option>
+                ))}
+              </AutoSubmitSelect>
+            </form>
+          </Property>
+        )}
+        {project.productId && (
+          <Property label="Version">
+            <form action={setTaskRelease} className="space-y-1.5">
+              <input type="hidden" name="taskId" value={task.id} />
+              <AutoSubmitSelect className="input py-1.5" name="releaseId" defaultValue={task.releaseId ?? ""}>
+                <option value="">No version</option>
+                {versions.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.label}
+                    {r.status === "active" ? " (pipeline)" : r.status === "launched" ? " (released)" : ""}
+                  </option>
+                ))}
+              </AutoSubmitSelect>
+            </form>
+            <form action={setTaskRelease} className="mt-1.5 flex gap-1.5">
+              <input type="hidden" name="taskId" value={task.id} />
+              <input className="input min-w-0 flex-1 py-1 text-sm" name="newVersion" placeholder="Or a new version, e.g. 1.0.17" aria-label="New version" />
+              <button className="btn-secondary py-1 text-sm">Set</button>
+            </form>
+          </Property>
+        )}
+        {taskRelease && taskRelease.stages.length > 0 && (
+          <Property label="Stage">
+            <form action={setTaskStage}>
+              <input type="hidden" name="taskId" value={task.id} />
+              <AutoSubmitSelect className="input py-1.5" name="stage" defaultValue={task.stage}>
+                <option value="">No stage</option>
+                {taskRelease.stages.map((st) => (
+                  <option key={st} value={st}>{st}</option>
                 ))}
               </AutoSubmitSelect>
             </form>

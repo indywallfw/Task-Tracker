@@ -99,6 +99,13 @@
       "when": 1796067443064,
       "tag": "0013_board_groups",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796068750090,
+      "tag": "0014_releases",
+      "breakpoints": true
     }
   ]
 }

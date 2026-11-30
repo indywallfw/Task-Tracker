@@ -18,6 +18,8 @@ export async function insertTask(input: {
   leadId?: string | null;
   properties?: Record<string, string>;
   sprintId?: string | null;
+  releaseId?: string | null;
+  stage?: string;
 }) {
   const status = input.status ?? "todo";
   const created = await db.transaction(async (tx) => {
@@ -25,7 +27,7 @@ export async function insertTask(input: {
       .update(projects)
       .set({ taskCounter: sql`${projects.taskCounter} + 1` })
       .where(eq(projects.id, input.projectId))
-      .returning({ n: projects.taskCounter, key: projects.key });
+      .returning({ n: projects.taskCounter, key: projects.key, defaultAssigneeId: projects.defaultAssigneeId });
     if (!proj) throw new Error("Project not found");
     const [pos] = await tx
       .select({ p: max(tasks.position) })
@@ -40,11 +42,14 @@ export async function insertTask(input: {
         description: input.description ?? "",
         status,
         priority: input.priority ?? "none",
-        assigneeId: input.assigneeId ?? null,
+        // no owner picked: the project's default owner, if it has one
+        assigneeId: input.assigneeId === undefined ? proj.defaultAssigneeId : input.assigneeId,
         dueDate: input.dueDate ?? null,
         leadId: input.leadId ?? null,
         properties: input.properties ?? {},
         sprintId: input.sprintId ?? null,
+        releaseId: input.releaseId ?? null,
+        stage: input.stage ?? "",
         creatorId: input.creatorId,
         position: (pos?.p ?? 0) + 1000,
         completedAt: status === "done" ? new Date() : null,
@@ -66,6 +71,8 @@ export type TaskPatch = Partial<{
   description: string;
   // extra project fields to set; an empty value clears that field
   properties: Record<string, string>;
+  releaseId: string | null;
+  stage: string;
 }>;
 
 /** actorId: who made the change, so a new owner hears about it (and the actor doesn't). */

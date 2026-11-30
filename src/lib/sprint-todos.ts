@@ -1,6 +1,7 @@
 import "server-only";
 import { and, eq, inArray, isNotNull, max, ne } from "drizzle-orm";
 import { db, projects, sprints, tasks, todos } from "@/db";
+import { checkGates } from "./releases";
 
 /**
  * Keeps sprint work and personal To-dos in step.
@@ -77,6 +78,8 @@ export async function syncTaskTodos(taskIds: string[]) {
       });
     }
   }
+  // every task change passes through here, so release gates are re-checked too
+  await checkGates(ids);
 }
 
 /** Syncs every task in a sprint (after it starts, completes, moves dates or is deleted). */

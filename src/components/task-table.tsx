@@ -7,7 +7,7 @@ import { DueDate, PriorityText, StatusPill } from "./task-bits";
 /** Sort keys: built-in columns, or "f:<field>" for a project field. A leading "-" sorts descending. */
 export type Sort = { key: string; desc: boolean };
 
-const BUILT_IN = ["number", "title", "status", "priority", "due", "assignee"];
+const BUILT_IN = ["number", "title", "status", "priority", "due", "assignee", "version"];
 
 export function parseSort(raw: unknown, fields: string[]): Sort {
   const s = typeof raw === "string" ? raw : "";
@@ -36,6 +36,8 @@ function compare(a: TaskCard, b: TaskCard, key: string): number {
       return (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999");
     case "assignee":
       return text.compare(a.assigneeName ?? "￿", b.assigneeName ?? "￿");
+    case "version":
+      return text.compare(a.version ?? "￿", b.version ?? "￿");
     default: {
       const f = key.slice(2);
       const va = a.properties[f] ?? "";
@@ -79,6 +81,7 @@ export function TaskTable({
   sortHref: (sort: string) => string;
 }) {
   if (tasks.length === 0) return <p className="py-4 text-sm text-stone-500">No tasks here.</p>;
+  const withVersion = tasks.some((t) => t.version);
   const sorted = [...tasks].sort((a, b) => {
     const c = compare(a, b, sort.key);
     // keep empty field values last in both directions
@@ -97,6 +100,7 @@ export function TaskTable({
             <Th sort={sort} sortHref={sortHref} k="priority" label="Priority" />
             <Th sort={sort} sortHref={sortHref} k="due" label="Due" />
             <Th sort={sort} sortHref={sortHref} k="assignee" label="Owner" />
+            {withVersion && <Th sort={sort} sortHref={sortHref} k="version" label="Version" />}
             {fields.map((f) => (
               <Th key={f} sort={sort} sortHref={sortHref} k={`f:${f}`} label={f} />
             ))}
@@ -105,7 +109,10 @@ export function TaskTable({
         <tbody className="divide-y divide-stone-100">
           {sorted.map((t) => (
             <tr key={t.id} className="align-top hover:bg-stone-50">
-              <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-stone-400">
+              <td
+                className="whitespace-nowrap px-3 py-2 font-mono text-xs text-stone-400"
+                title={t.aliases.length ? `Formerly ${t.aliases.join(", ")}` : undefined}
+              >
                 {t.projectKey}-{t.number}
               </td>
               <td className="px-3 py-2">
@@ -126,6 +133,7 @@ export function TaskTable({
                 <DueDate date={t.dueDate} done={t.status === "done"} />
               </td>
               <td className="px-3 py-2">{t.assigneeName && <Avatar name={t.assigneeName} />}</td>
+              {withVersion && <td className="whitespace-nowrap px-3 py-2 text-xs text-stone-600">{t.version ?? ""}</td>}
               {fields.map((f) => {
                 const v = t.properties[f] ?? "";
                 const long = v.length > 40;

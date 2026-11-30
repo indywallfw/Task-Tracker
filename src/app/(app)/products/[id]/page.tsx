@@ -46,6 +46,8 @@ import { AutoSubmitSelect, SubmitOnBlurTextarea } from "@/components/auto-submit
 import { Avatar } from "@/components/avatar";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Kanban } from "@/components/kanban";
+import { PipelineTab } from "@/components/pipeline-tab";
+import { getReleases, releaseLabel } from "@/lib/releases";
 import { PageHeader } from "@/components/page-header";
 import { TaskTable, parseSort } from "@/components/task-table";
 
@@ -54,6 +56,7 @@ const TABS = [
   ["projects", "Projects"],
   ["tasks", "Tasks"],
   ["sprints", "Sprints"],
+  ["pipeline", "Launch Readiness Pipeline"],
   ["people", "People"],
   ["docs", "Docs"],
 ] as const;
@@ -105,6 +108,14 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
       {tab === "projects" && <ProjectsTab productId={id} show={str(sp.show)} />}
       {tab === "tasks" && <TasksTab productId={id} sp={sp} userId={user.id} />}
       {tab === "sprints" && <SprintsTab productId={id} selected={str(sp.sprint)} plan={product.sprintPlan} />}
+      {tab === "pipeline" && (
+        <PipelineTab
+          productId={id}
+          closed={product.pipelineClosed}
+          order={sp.order === "manual" ? "manual" : "priority"}
+          orderHref={(o) => `${base}?tab=pipeline${o === "manual" ? "&order=manual" : ""}`}
+        />
+      )}
       {tab === "people" && <PeopleTab productId={id} />}
       {tab === "docs" && <DocsTab productId={id} />}
 
@@ -394,9 +405,14 @@ async function TasksTab({
   const assignee = str(sp.assignee);
   const project = z.uuid().safeParse(sp.project).success ? String(sp.project) : undefined;
   const q = str(sp.q)?.trim();
+  const versions = await getReleases(productId);
+  const version = str(sp.version);
+  const release = versions.find((r) => r.version === version);
   const where = [
     eq(projects.productId, productId),
-    showAll ? undefined : ne(tasks.status, "done"),
+    // a released version lists all its tasks, done ones too
+    showAll || release?.status === "launched" ? undefined : ne(tasks.status, "done"),
+    version === "none" ? isNull(tasks.releaseId) : release ? eq(tasks.releaseId, release.id) : undefined,
     project ? eq(tasks.projectId, project) : undefined,
     assigneeFilter(assignee, userId),
     titleFilter(q),
@@ -405,7 +421,7 @@ async function TasksTab({
 
   const link = (patch: Record<string, string | undefined>) => {
     const next = new URLSearchParams({ tab: "tasks" });
-    const merged = { show: showAll ? "all" : undefined, assignee, project, q, sort: str(sp.sort), ...patch };
+    const merged = { show: showAll ? "all" : undefined, assignee, project, version, q, sort: str(sp.sort), ...patch };
     Object.entries(merged).forEach(([k, v]) => v && next.set(k, v));
     return `/products/${productId}?${next}`;
   };
@@ -423,6 +439,15 @@ async function TasksTab({
               {p.key} · {p.name}
             </option>
           ))}
+        </select>
+        <select className="input w-40 py-1.5" name="version" defaultValue={version ?? ""} aria-label="Version">
+          <option value="">All versions</option>
+          {versions.map((r) => (
+            <option key={r.id} value={r.version}>
+              {releaseLabel(r)}
+            </option>
+          ))}
+          <option value="none">No version</option>
         </select>
         <select className="input w-44 py-1.5" name="assignee" defaultValue={assignee ?? ""}>
           <option value="">Everyone</option>

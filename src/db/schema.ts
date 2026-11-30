@@ -34,6 +34,7 @@ export const priorityEnum = pgEnum("priority", [
 
 export const projectStatusEnum = pgEnum("project_status", ["planned", "active", "on_hold", "done"]);
 export const sprintStatusEnum = pgEnum("sprint_status", ["planned", "active", "completed"]);
+export const releaseStatusEnum = pgEnum("release_status", ["planned", "active", "launched"]);
 
 export const leadStageEnum = pgEnum("lead_stage", [
   "new",
@@ -145,6 +146,8 @@ export const products = pgTable("products", {
   description: text("description").notNull().default(""),
   // sprint planning notes (cadence, how the team plans) as editor HTML, shown on the Sprints tab
   sprintPlan: text("sprint_plan").notNull().default(""),
+  // the Launch Readiness Pipeline section is hidden from the sidebar (e.g. after launch)
+  pipelineClosed: boolean("pipeline_closed").notNull().default(false),
   archived: boolean("archived").notNull().default(false),
   createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
   ...timestamps,
@@ -183,6 +186,40 @@ export const sprints = pgTable(
   (t) => [index("sprints_product_idx").on(t.productId)],
 );
 
+/**
+ * A version of a product (e.g. Indywall 1.0.15, 2.0.0). Tasks from any of the product's
+ * projects are labelled with the version they ship in. The active one is the product's
+ * Launch Readiness Pipeline (or, after launch, its update pipeline); launched ones are history.
+ */
+export const releases = pgTable(
+  "releases",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    // e.g. "1.0.15"; the label shown on tasks
+    version: text("version").notNull(),
+    // e.g. "Launch" or "ZTNA"; optional
+    name: text("name").notNull().default(""),
+    // the first public launch, or an update after it
+    kind: text("kind").notNull().default("update"),
+    status: releaseStatusEnum("status").notNull().default("planned"),
+    // stages the pipeline runs through, in order (e.g. G0 Setup, G1 Foundations)
+    stages: text("stages").array().notNull().default(sql`'{}'::text[]`),
+    // stages whose tasks are all done
+    passedStages: text("passed_stages").array().notNull().default(sql`'{}'::text[]`),
+    // when a stage passes, move the next stage's backlog tasks to To do
+    autoAdvance: boolean("auto_advance").notNull().default(true),
+    targetDate: date("target_date"),
+    launchedAt: timestamp("launched_at", { withTimezone: true }),
+    // release notes doc, written on launch
+    notesDocId: uuid("notes_doc_id").references(() => docs.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [index("releases_product_idx").on(t.productId)],
+);
+
 export const projects = pgTable("projects", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
@@ -203,6 +240,8 @@ export const projects = pgTable("projects", {
   fieldOptions: jsonb("field_options").$type<Record<string, string[]>>().notNull().default({}),
   // the board shows one board per value of this field (like Notion's grouped boards); "" = one board
   boardGroup: text("board_group").notNull().default(""),
+  // new tasks go to this person unless someone else is picked
+  defaultAssigneeId: uuid("default_assignee_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
   createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
   ...timestamps,
 });
@@ -246,6 +285,12 @@ export const tasks = pgTable(
     // ordering inside a kanban column
     position: doublePrecision("position").notNull().default(0),
     sprintId: uuid("sprint_id").references(() => sprints.id, { onDelete: "set null" }),
+    // the product version this task ships in
+    releaseId: uuid("release_id").references(() => releases.id, { onDelete: "set null" }),
+    // the release stage (gate) it belongs to
+    stage: text("stage").notNull().default(""),
+    // earlier references (e.g. IW-6 before the task moved to another project)
+    aliases: text("aliases").array().notNull().default(sql`'{}'::text[]`),
     linkedDocId: uuid("linked_doc_id").references(() => docs.id, { onDelete: "set null" }),
     // follow-up tasks created from a lead
     leadId: uuid("lead_id").references((): AnyPgColumn => leads.id, { onDelete: "set null" }),
@@ -259,6 +304,7 @@ export const tasks = pgTable(
     index("tasks_assignee_idx").on(t.assigneeId),
     index("tasks_lead_idx").on(t.leadId),
     index("tasks_sprint_idx").on(t.sprintId),
+    index("tasks_release_idx").on(t.releaseId),
   ],
 );
 
@@ -452,6 +498,7 @@ export type User = typeof users.$inferSelect;
 export type Project = typeof projects.$inferSelect;
 export type Product = typeof products.$inferSelect;
 export type Sprint = typeof sprints.$inferSelect;
+export type Release = typeof releases.$inferSelect;
 export type ProjectStatus = (typeof projectStatusEnum.enumValues)[number];
 export type SprintStatus = (typeof sprintStatusEnum.enumValues)[number];
 export type Task = typeof tasks.$inferSelect;

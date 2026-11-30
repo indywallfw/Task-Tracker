@@ -1,8 +1,8 @@
 import "server-only";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { comments, db, docs, leadActivities, leads, projects, tasks, users } from "@/db";
+import { comments, db, docs, leadActivities, leads, products, projects, releases, tasks, users } from "@/db";
 import type { LeadStage } from "@/db/schema";
 import type { CurrentUser } from "./auth";
 import { ACTIVITY_KINDS, LEAD_PRODUCTS, LEAD_SOURCES, LEAD_STAGES, STATUSES, PRIORITIES } from "./constants";
@@ -43,6 +43,9 @@ function taskSummary(t: TaskCard) {
     priority: t.priority,
     assignee: t.assigneeName,
     dueDate: t.dueDate,
+    version: t.version,
+    ...(t.stage && { stage: t.stage }),
+    ...(t.aliases.length && { formerly: t.aliases }),
     // extra fields like Category and Effort (long notes shortened; get_task has them in full)
     fields: Object.fromEntries(
       Object.entries(t.properties ?? {}).map(([k, v]) => [k, v.length > 120 ? `${v.slice(0, 117)}…` : v]),
@@ -96,7 +99,24 @@ async function findTask(ref: string) {
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
     .where(and(eq(projects.key, m[1].toUpperCase()), eq(tasks.number, Number(m[2]))));
-  return t?.id ?? null;
+  if (t) return t.id;
+  // an older reference, from before the task moved to another project (e.g. IW-6)
+  const ref2 = `${m[1].toUpperCase()}-${Number(m[2])}`;
+  const [old] = await db.select({ id: tasks.id }).from(tasks).where(sql`${tasks.aliases} @> array[${ref2}]::text[]`);
+  return old?.id ?? null;
+}
+
+/** The task's product's release with this version, created as planned if new. */
+async function versionId(taskOrProjectId: { projectId: string }, v: string) {
+  const [p] = await db.select({ productId: projects.productId }).from(projects).where(eq(projects.id, taskOrProjectId.projectId));
+  if (!p?.productId) return { error: "This project isn't in a product, so it has no versions." };
+  const [found] = await db
+    .select({ id: releases.id })
+    .from(releases)
+    .where(and(eq(releases.productId, p.productId), eq(releases.version, v.trim())));
+  if (found) return { id: found.id };
+  const [r] = await db.insert(releases).values({ productId: p.productId, version: v.trim().slice(0, 40) }).returning({ id: releases.id });
+  return { id: r.id };
 }
 
 async function findProject(keyOrName: string) {
@@ -174,6 +194,36 @@ export function buildMcpServer(me: CurrentUser) {
   );
 
   server.registerTool(
+    "list_versions",
+    {
+      title: "List versions",
+      description:
+        "Lists each product's versions (releases), newest first: version, name, status (active = the product's Launch Readiness or update pipeline, planned, launched), stages and task counts.",
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      const rows = await db
+        .select({
+          product: products.name,
+          version: releases.version,
+          name: releases.name,
+          kind: releases.kind,
+          status: releases.status,
+          stages: releases.stages,
+          passedStages: releases.passedStages,
+          targetDate: releases.targetDate,
+          launchedAt: releases.launchedAt,
+          tasks: sql<number>`(select count(*) from ${tasks} where ${tasks.releaseId} = ${releases.id})::int`,
+          done: sql<number>`(select count(*) from ${tasks} where ${tasks.releaseId} = ${releases.id} and ${tasks.status} = 'done')::int`,
+        })
+        .from(releases)
+        .innerJoin(products, eq(products.id, releases.productId))
+        .orderBy(asc(products.name), desc(releases.createdAt));
+      return json(rows);
+    },
+  );
+
+  server.registerTool(
     "list_people",
     { title: "List people", description: "Lists active teammates who can be assigned tasks.", annotations: { readOnlyHint: true } },
     async () => {
@@ -199,6 +249,7 @@ export function buildMcpServer(me: CurrentUser) {
         status: statusEnum.optional(),
         dueBefore: isoDate.optional().describe("Only tasks due on or before this date"),
         includeDone: z.boolean().optional(),
+        version: z.string().optional().describe("Only tasks labelled with this version, e.g. 1.0.16"),
         limit: z.number().int().min(1).max(200).optional(),
       },
       annotations: { readOnlyHint: true },
@@ -221,6 +272,7 @@ export function buildMcpServer(me: CurrentUser) {
       }
       if (a.status) where.push(eq(tasks.status, a.status as never));
       else if (!a.includeDone) where.push(ne(tasks.status, "done"));
+      if (a.version) where.push(sql`${tasks.releaseId} in (select id from ${releases} where ${releases.version} = ${a.version.trim()})`);
       let rows = await queryTasks(where);
       if (a.dueBefore) rows = rows.filter((t) => t.dueDate && t.dueDate <= a.dueBefore!);
       return json(rows.slice(0, a.limit ?? 50).map(taskSummary));
@@ -275,6 +327,10 @@ export function buildMcpServer(me: CurrentUser) {
           .record(z.string(), z.string())
           .optional()
           .describe("Values for the project's extra fields, e.g. {\"Category\": \"QA & Testing\", \"Effort\": \"M - Medium\"}. list_projects shows each project's fields and choices. An empty string clears a field."),
+        version: z
+          .string()
+          .optional()
+          .describe("The product version this task ships in, e.g. \"1.0.16\" (created if new). An empty string clears it. list_versions shows a product's versions."),
       },
     },
     async (a) => {
@@ -297,13 +353,21 @@ export function buildMcpServer(me: CurrentUser) {
         assigneeId = await findPerson(a.assignee, me);
         if (!assigneeId) return fail(`No teammate matches "${a.assignee}". Use list_people.`);
       }
+      let releaseId: string | null = null;
+      if (a.version) {
+        const v = await versionId({ projectId: p.id }, a.version);
+        if ("error" in v) return fail(v.error!);
+        releaseId = v.id!;
+      }
       const t = await insertTask({
+        releaseId,
         projectId: p.id,
         title: a.title,
         description: a.description ? markdownToHtml(a.description) : "",
         status: a.status as never,
         priority: a.priority as never,
-        assigneeId,
+        // no assignee given: the project's default owner
+        assigneeId: a.assignee ? assigneeId : undefined,
         dueDate: a.dueDate ?? null,
         leadId,
         properties,
@@ -331,6 +395,10 @@ export function buildMcpServer(me: CurrentUser) {
           .record(z.string(), z.string())
           .optional()
           .describe("Values for the project's extra fields, e.g. {\"Category\": \"QA & Testing\", \"Effort\": \"M - Medium\"}. list_projects shows each project's fields and choices. An empty string clears a field."),
+        version: z
+          .string()
+          .optional()
+          .describe("The product version this task ships in, e.g. \"1.0.16\" (created if new). An empty string clears it. list_versions shows a product's versions."),
       },
       annotations: { idempotentHint: true },
     },
@@ -349,6 +417,15 @@ export function buildMcpServer(me: CurrentUser) {
           const uid = await findPerson(a.assignee, me);
           if (!uid) return fail(`No teammate matches "${a.assignee}". Use list_people.`);
           patch.assigneeId = uid;
+        }
+      }
+      if (a.version !== undefined) {
+        if (a.version === "") patch.releaseId = null;
+        else {
+          const [row] = await db.select({ projectId: tasks.projectId }).from(tasks).where(eq(tasks.id, id));
+          const v = await versionId(row, a.version);
+          if ("error" in v) return fail(v.error!);
+          patch.releaseId = v.id!;
         }
       }
       if (a.fields && Object.keys(a.fields).length) {

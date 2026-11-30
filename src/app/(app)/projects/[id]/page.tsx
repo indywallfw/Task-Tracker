@@ -17,6 +17,8 @@ import { AutoSubmitSelect, SubmitOnBlurTextarea } from "@/components/auto-submit
 import { setProjectArchived, updateProject } from "@/actions/tasks";
 import { PageHeader } from "@/components/page-header";
 import { Kanban } from "@/components/kanban";
+import { releaseOptions } from "@/components/pipeline-tab";
+import { setProjectDefaultAssignee } from "@/actions/releases";
 import { TaskTable, parseSort } from "@/components/task-table";
 import { QuickAddTask } from "@/components/quick-add-task";
 
@@ -59,13 +61,14 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
     assigneeFilter(assignee, user.id),
     titleFilter(q),
   ].filter(Boolean) as SQL[];
-  const [rows, people, productList, product] = await Promise.all([
+  const [rows, people, productList, product, versions] = await Promise.all([
     queryTasks(where),
     getActiveUsers(),
     getActiveProducts(),
     project.productId
       ? db.select({ id: products.id, name: products.name }).from(products).where(eq(products.id, project.productId)).then((r) => r[0])
       : undefined,
+    releaseOptions(project.productId),
   ]);
 
   const link = (patch: Record<string, string | undefined>) => {
@@ -213,7 +216,14 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
             )}
           </form>
 
-          <QuickAddTask projectId={id} people={people} choices={choices} />
+          <QuickAddTask
+            projectId={id}
+            people={people}
+            choices={choices}
+            versions={versions.filter((r) => r.status !== "launched")}
+            defaultReleaseId={versions.find((r) => r.status === "active")?.id}
+            defaultOwner={people.find((p) => p.id === project.defaultAssigneeId)?.name}
+          />
 
           {view === "board" ? (
             <>
@@ -296,6 +306,17 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
             </>
           )}
           <button className="btn-secondary">Save</button>
+        </form>
+        <form action={setProjectDefaultAssignee} className="card mt-3 space-y-2 p-4 text-sm">
+          <input type="hidden" name="projectId" value={project.id} />
+          <label className="label" htmlFor="powner">Default owner</label>
+          <AutoSubmitSelect className="input" id="powner" name="assigneeId" defaultValue={project.defaultAssigneeId ?? ""}>
+            <option value="">Nobody</option>
+            {people.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </AutoSubmitSelect>
+          <p className="text-xs text-stone-500">New tasks in this project go to this person unless someone else is picked.</p>
         </form>
         {project.productId && (
           <form action={setProjectSprintTracker} className="card mt-3 p-4">

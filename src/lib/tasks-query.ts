@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, ilike, isNull, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { db, projects, tasks, users } from "@/db";
+import { db, projects, releases, tasks, users } from "@/db";
 
 export type TaskCard = {
   id: string;
@@ -17,6 +17,10 @@ export type TaskCard = {
   projectKey: string;
   projectName: string;
   properties: Record<string, string>;
+  releaseId: string | null;
+  version: string | null;
+  stage: string;
+  aliases: string[];
 };
 
 const assignee = alias(users, "assignee");
@@ -37,10 +41,15 @@ export async function queryTasks(where: SQL[]): Promise<TaskCard[]> {
       projectKey: projects.key,
       projectName: projects.name,
       properties: tasks.properties,
+      releaseId: tasks.releaseId,
+      version: releases.version,
+      stage: tasks.stage,
+      aliases: tasks.aliases,
     })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
     .leftJoin(assignee, eq(assignee.id, tasks.assigneeId))
+    .leftJoin(releases, eq(releases.id, tasks.releaseId))
     .where(and(...where))
     .orderBy(asc(tasks.position), asc(tasks.createdAt));
 }

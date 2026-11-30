@@ -4,6 +4,8 @@ import { db, notificationLog, notificationSettings, projects, pushSubscriptions,
 import { todayISO } from "@/lib/constants";
 import { formatTime } from "@/lib/todo-meta";
 import { claimOnce, DEFAULT_SETTINGS, notifyUsers, pushReady } from "@/lib/push";
+import { pipelineHealth } from "@/lib/releases";
+import { productsOf } from "@/lib/automations";
 
 /**
  * Run every minute by Cloud Scheduler (POST /api/cron/notify):
@@ -111,10 +113,12 @@ async function sendSummaries(now: Date, userIds: string[], pref: (u: string) => 
       mine.overdue ? `${mine.overdue} overdue` : "",
       work.n ? `${work.n} task${work.n === 1 ? "" : "s"} due` : "",
     ].filter(Boolean);
-    if (!parts.length) continue;
+    // launch health of the products they're on
+    const health = await pipelineHealth(await productsOf(userId), today);
+    if (!parts.length && !health.length) continue;
     sent += await notifyUsers([userId], "dailySummary", {
       title: "Today in IndypenDance",
-      body: parts.join(" · "),
+      body: [parts.join(" · "), ...health].filter(Boolean).join("\n"),
       url: "/todos/today",
       tag: "daily-summary",
     });

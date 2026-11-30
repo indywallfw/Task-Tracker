@@ -118,7 +118,11 @@ function fieldValues(formData: FormData) {
 
 export async function createTask(_: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser();
-  const parsed = createTaskSchema.safeParse(Object.fromEntries(formData));
+  // "" = the project's default owner; "none" = nobody
+  const raw = Object.fromEntries(formData);
+  const nobody = raw.assigneeId === "none";
+  if (nobody) raw.assigneeId = "";
+  const parsed = createTaskSchema.safeParse(raw);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const d = parsed.data;
   await insertTask({
@@ -126,10 +130,11 @@ export async function createTask(_: FormState, formData: FormData): Promise<Form
     title: d.title,
     status: d.status as TaskStatus,
     priority: d.priority as Priority,
-    assigneeId: d.assigneeId,
+    assigneeId: nobody ? null : (d.assigneeId ?? undefined),
     dueDate: d.dueDate,
     creatorId: user.id,
     properties: fieldValues(formData),
+    releaseId: z.uuid().safeParse(formData.get("releaseId")).data ?? null,
   });
   revalidatePath(`/projects/${d.projectId}`);
   revalidatePath("/");
@@ -191,7 +196,9 @@ export async function moveTask(id: string, status: string, position: number, gro
       status: status as never,
       position,
       completedAt: status === "done" ? new Date() : null,
-      ...(g && {
+      // "@stage" is the release stage (gate) column rather than a project field
+      ...(g && g.field === "@stage" && { stage: g.value }),
+      ...(g && g.field !== "@stage" && {
         properties: g.value
           ? sql`${tasks.properties} || jsonb_build_object(${g.field}::text, ${g.value}::text)`
           : sql`${tasks.properties} - ${g.field}::text`,

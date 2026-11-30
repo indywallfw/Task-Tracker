@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { desc, ilike, or } from "drizzle-orm";
-import { db, docs, tasks } from "@/db";
+import { desc, ilike, or, sql } from "drizzle-orm";
+import { db, docs, projects, tasks } from "@/db";
 import { leadFilters, queryLeads } from "@/lib/leads";
 import { LeadList } from "@/components/lead-list";
 import { requireUser } from "@/lib/auth";
@@ -31,7 +31,15 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
           .where(or(ilike(docs.title, pattern), ilike(docs.contentText, pattern)))
           .orderBy(desc(docs.updatedAt))
           .limit(30),
-        queryTasks([or(ilike(tasks.title, pattern), ilike(tasks.description, pattern))!]),
+        queryTasks([
+          or(
+            ilike(tasks.title, pattern),
+            ilike(tasks.description, pattern),
+            // a reference like IWFE-6, or an old one like IW-6
+            sql`(${projects.key} || '-' || ${tasks.number}) = upper(${q.trim()})`,
+            sql`${tasks.aliases} @> array[upper(${q.trim()})]::text[]`,
+          )!,
+        ]),
         queryLeads(leadFilters({ q, meId: user.id }), 30),
       ])
     : [[], [], []];

@@ -23,11 +23,16 @@ export function Kanban({
   statuses,
   groups,
   order = "manual",
+  showVersion = true,
+  noneLabel,
 }: {
   tasks: TaskCard[];
   statuses: Status[];
   groups?: BoardGroups;
   order?: BoardOrder;
+  showVersion?: boolean;
+  // heading of the board for tasks with no value (default "No <field>")
+  noneLabel?: string;
 }) {
   // Local copy so cards move instantly; re-synced whenever the server sends new data.
   const [source, setSource] = useState(tasks);
@@ -40,7 +45,9 @@ export function Kanban({
   const [over, setOver] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
-  const groupOf = (t: TaskCard) => (groups ? (t.properties[groups.field] ?? NONE) : NONE);
+  // "@stage" groups by the task's release stage (gate); anything else is a project field
+  const groupOf = (t: TaskCard) =>
+    !groups ? NONE : groups.field === "@stage" ? t.stage || NONE : (t.properties[groups.field] ?? NONE);
   // priority order: Urgent (P0) first, then by position; manual order: by position only
   const cmp = (a: TaskCard, b: TaskCard) =>
     (order === "priority" ? (priorityRank.get(b.priority) ?? 0) - (priorityRank.get(a.priority) ?? 0) : 0) ||
@@ -73,7 +80,9 @@ export function Kanban({
               ...t,
               status,
               position,
-              properties: groupChange ? withValue(t.properties, groupChange.field, group) : t.properties,
+              stage: groupChange?.field === "@stage" ? group : t.stage,
+              properties:
+                groupChange && groupChange.field !== "@stage" ? withValue(t.properties, groupChange.field, group) : t.properties,
             }
           : t,
       ),
@@ -123,13 +132,21 @@ export function Kanban({
                     {t.title}
                   </Link>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-[11px] text-stone-400">
+                    <span
+                      className="font-mono text-[11px] text-stone-400"
+                      title={t.aliases.length ? `Formerly ${t.aliases.join(", ")}` : undefined}
+                    >
                       {t.projectKey}-{t.number}
                     </span>
                     <PriorityText priority={t.priority} />
                     {t.properties.Effort && (
                       <span className="text-[11px] text-stone-500" title="Effort">
                         {t.properties.Effort.split(" ")[0]}
+                      </span>
+                    )}
+                    {showVersion && t.version && (
+                      <span className="rounded bg-stone-100 px-1 text-[11px] text-stone-500" title="Version">
+                        v{t.version}
                       </span>
                     )}
                     <DueDate date={t.dueDate} done={t.status === "done"} />
@@ -169,7 +186,7 @@ export function Kanban({
             }}
           >
             <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium text-stone-800">
-              {g || `No ${groups.field}`}
+              {g || noneLabel || `No ${groups.field}`}
               <span className="ml-2 font-normal text-stone-400">
                 {open} open{count !== open ? ` · ${count - open} done` : ""}
               </span>
