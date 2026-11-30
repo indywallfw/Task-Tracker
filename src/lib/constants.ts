@@ -10,10 +10,10 @@ export const STATUSES = [
 
 export const PRIORITIES = [
   { value: "none", label: "No priority", className: "text-stone-400" },
-  { value: "low", label: "Low", className: "text-stone-500" },
-  { value: "medium", label: "Medium", className: "text-sky-700" },
-  { value: "high", label: "High", className: "text-amber-700" },
-  { value: "urgent", label: "Urgent", className: "text-red-700 font-medium" },
+  { value: "low", label: "P3 Low", className: "text-stone-500" },
+  { value: "medium", label: "P2 Medium", className: "text-sky-700" },
+  { value: "high", label: "P1 High", className: "text-amber-700" },
+  { value: "urgent", label: "P0 Urgent", className: "text-red-700 font-medium" },
 ] as const;
 
 export const LEAD_STAGES = [

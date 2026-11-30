@@ -2,14 +2,17 @@
 
 import { useActionState, useEffect, useRef } from "react";
 import { createTask } from "@/actions/tasks";
-import { STATUSES } from "@/lib/constants";
+import { PRIORITIES, STATUSES } from "@/lib/constants";
 
 export function QuickAddTask({
   projectId,
   people,
+  choices = {},
 }: {
   projectId: string;
   people: { id: string; name: string }[];
+  // fields with fixed choices (e.g. Category, Effort), offered as pickers
+  choices?: Record<string, string[]>;
 }) {
   const [state, action, pending] = useActionState(createTask, undefined);
   const ref = useRef<HTMLFormElement>(null);
@@ -38,6 +41,23 @@ export function QuickAddTask({
           </option>
         ))}
       </select>
+      <select className="input w-32 py-1.5" name="priority" defaultValue="none" aria-label="Priority">
+        {PRIORITIES.map((p) => (
+          <option key={p.value} value={p.value}>
+            {p.value === "none" ? "Priority" : p.label}
+          </option>
+        ))}
+      </select>
+      {Object.entries(choices).map(([field, values]) => (
+        <select key={field} className="input w-44 py-1.5" name={`field:${field}`} defaultValue="" aria-label={field}>
+          <option value="">{field}</option>
+          {values.map((v) => (
+            <option key={v} value={v}>
+              {v}
+            </option>
+          ))}
+        </select>
+      ))}
       <select className="input w-40 py-1.5" name="assigneeId" defaultValue="" aria-label="Assignee">
         <option value="">Unassigned</option>
         {people.map((p) => (

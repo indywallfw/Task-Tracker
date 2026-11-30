@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { syncTaskTodos } from "@/lib/sprint-todos";
 import { notifyAssigned, notifyComment } from "@/lib/task-notify";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { comments, db, projects, tasks } from "@/db";
 import type { Priority, TaskStatus } from "@/db/schema";
 import { insertTask } from "@/lib/task-service";
@@ -58,12 +58,29 @@ export async function updateProject(formData: FormData) {
   await requireUser();
   const id = z.string().uuid().parse(formData.get("id"));
   const name = z.string().trim().min(1).max(80).parse(formData.get("name"));
-  const patch: { name: string; description?: string; fields?: string[] } = { name };
+  const patch: {
+    name: string;
+    description?: string;
+    fields?: string[];
+    boardGroup?: string;
+    fieldOptions?: Record<string, string[]>;
+  } = { name };
   if (formData.has("description")) patch.description = z.string().trim().max(5000).parse(formData.get("description"));
   if (formData.has("fields")) {
     // one field per line; keep order, drop blanks and duplicates
     const lines = String(formData.get("fields")).split(/\r?\n/).map((l) => l.trim().slice(0, 60)).filter(Boolean);
     patch.fields = [...new Set(lines)].slice(0, 30);
+    // choices per field, one per line in board order ("choices:<field>"); none = free text
+    const options: Record<string, string[]> = {};
+    for (const f of patch.fields) {
+      const raw = formData.get(`choices:${f}`);
+      if (typeof raw !== "string") continue;
+      const values = [...new Set(raw.split("\n").map((l) => l.trim().slice(0, 300)).filter(Boolean))].slice(0, 100);
+      if (values.length) options[f] = values;
+    }
+    patch.fieldOptions = options;
+    const group = String(formData.get("boardGroup") ?? "");
+    patch.boardGroup = patch.fields.includes(group) ? group : "";
   }
   await db.update(projects).set(patch).where(eq(projects.id, id));
   revalidatePath("/", "layout");
@@ -89,6 +106,16 @@ const createTaskSchema = z.object({
   dueDate: optionalDate,
 });
 
+/** Values for the project's extra fields from "field:<name>" form entries. */
+function fieldValues(formData: FormData) {
+  const out: Record<string, string> = {};
+  for (const [k, v] of formData) {
+    if (!k.startsWith("field:") || typeof v !== "string" || !v.trim()) continue;
+    out[k.slice(6, 66)] = v.trim().slice(0, 10000);
+  }
+  return out;
+}
+
 export async function createTask(_: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser();
   const parsed = createTaskSchema.safeParse(Object.fromEntries(formData));
@@ -102,6 +129,7 @@ export async function createTask(_: FormState, formData: FormData): Promise<Form
     assigneeId: d.assigneeId,
     dueDate: d.dueDate,
     creatorId: user.id,
+    properties: fieldValues(formData),
   });
   revalidatePath(`/projects/${d.projectId}`);
   revalidatePath("/");
@@ -150,17 +178,24 @@ export async function updateTaskDescription(id: string, html: string) {
 }
 
 /** Called by the kanban board after a drag-and-drop. */
-export async function moveTask(id: string, status: string, position: number) {
+/** Moves a card on the board; dropping it on another board (e.g. another Category) sets that field too. */
+export async function moveTask(id: string, status: string, position: number, group?: { field: string; value: string }) {
   await requireUser();
   z.string().uuid().parse(id);
   z.enum(statusValues).parse(status);
   z.number().finite().parse(position);
+  const g = group ? z.object({ field: z.string().trim().min(1).max(60), value: z.string().trim().max(300) }).parse(group) : undefined;
   const [t] = await db
     .update(tasks)
     .set({
       status: status as never,
       position,
       completedAt: status === "done" ? new Date() : null,
+      ...(g && {
+        properties: g.value
+          ? sql`${tasks.properties} || jsonb_build_object(${g.field}::text, ${g.value}::text)`
+          : sql`${tasks.properties} - ${g.field}::text`,
+      }),
     })
     .where(eq(tasks.id, id))
     .returning({ projectId: tasks.projectId });

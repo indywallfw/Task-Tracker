@@ -43,6 +43,12 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const assignee = typeof sp.assignee === "string" ? sp.assignee : undefined;
   const q = typeof sp.q === "string" ? sp.q.trim() : undefined;
   const sort = parseSort(sp.sort, project.fields);
+  // the board sorts like Notion (P0 first) unless switched to the hand-arranged order
+  const order = sp.order === "manual" ? "manual" : "priority";
+  const groupField = project.fields.includes(project.boardGroup) ? project.boardGroup : "";
+  const choices = Object.fromEntries(
+    project.fields.filter((f) => project.fieldOptions[f]?.length).map((f) => [f, project.fieldOptions[f]]),
+  );
 
   const where = [
     eq(tasks.projectId, id),
@@ -64,7 +70,14 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
 
   const link = (patch: Record<string, string | undefined>) => {
     const next = new URLSearchParams();
-    const merged = { view, assignee, q, sort: sp.sort === undefined ? undefined : String(sp.sort), ...patch };
+    const merged = {
+      view,
+      assignee,
+      q,
+      sort: sp.sort === undefined ? undefined : String(sp.sort),
+      order: order === "manual" ? "manual" : undefined,
+      ...patch,
+    };
     Object.entries(merged).forEach(([k, v]) => v && next.set(k, v));
     return `/projects/${id}?${next}`;
   };
@@ -200,10 +213,33 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
             )}
           </form>
 
-          <QuickAddTask projectId={id} people={people} />
+          <QuickAddTask projectId={id} people={people} choices={choices} />
 
           {view === "board" ? (
-            <Kanban tasks={rows} statuses={STATUSES.map((s) => ({ value: s.value, label: s.label, dot: s.dot }))} />
+            <>
+              <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-stone-500">
+                {groupField && <span>One board per {groupField}.</span>}
+                <span>Order:</span>
+                <div className="flex rounded-md border border-stone-300 bg-white p-0.5">
+                  {(["priority", "manual"] as const).map((o) => (
+                    <Link
+                      key={o}
+                      href={link({ order: o === "manual" ? "manual" : undefined })}
+                      className={`rounded px-2.5 py-0.5 ${order === o ? "bg-stone-900 text-white" : "text-stone-600"}`}
+                    >
+                      {o === "priority" ? "Priority (P0 first)" : "Manual"}
+                    </Link>
+                  ))}
+                </div>
+                {order === "manual" && <span className="text-xs">Drag cards to arrange them.</span>}
+              </div>
+              <Kanban
+                tasks={rows}
+                statuses={STATUSES.map((s) => ({ value: s.value, label: s.label, dot: s.dot }))}
+                groups={groupField ? { field: groupField, values: project.fieldOptions[groupField] ?? [] } : undefined}
+                order={order}
+              />
+            </>
           ) : (
             <TaskTable tasks={rows} fields={project.fields} sort={sort} sortHref={(s) => link({ sort: s })} />
           )}
@@ -231,6 +267,34 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
               One per line, in column order. Extra columns shown in the list view, like Category or Effort.
             </p>
           </div>
+          {project.fields.length > 0 && (
+            <>
+              <div>
+                <label className="label" htmlFor="pgroup">Board groups by</label>
+                <select className="input" id="pgroup" name="boardGroup" defaultValue={groupField}>
+                  <option value="">Nothing (one board)</option>
+                  {project.fields.map((f) => (
+                    <option key={f} value={f}>{f}</option>
+                  ))}
+                </select>
+                <p className="mt-1 text-xs text-stone-500">Like Notion: one board per value, in the order of that field&apos;s choices.</p>
+              </div>
+              {project.fields.map((f) => (
+                <div key={f}>
+                  <label className="label" htmlFor={`choices-${f}`}>{f} choices</label>
+                  <textarea
+                    className="input font-mono text-xs"
+                    id={`choices-${f}`}
+                    name={`choices:${f}`}
+                    rows={Math.min(10, Math.max(2, (project.fieldOptions[f]?.length ?? 0) + 1))}
+                    defaultValue={(project.fieldOptions[f] ?? []).join("\n")}
+                    placeholder="Leave empty for free text"
+                  />
+                </div>
+              ))}
+              <p className="text-xs text-stone-500">Choices: one per line, in order. Fields with choices get a picker.</p>
+            </>
+          )}
           <button className="btn-secondary">Save</button>
         </form>
         {project.productId && (

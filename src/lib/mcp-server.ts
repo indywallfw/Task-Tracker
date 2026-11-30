@@ -8,7 +8,7 @@ import type { CurrentUser } from "./auth";
 import { ACTIVITY_KINDS, LEAD_PRODUCTS, LEAD_SOURCES, LEAD_STAGES, STATUSES, PRIORITIES } from "./constants";
 import { insertLead, leadFilters, logActivity, patchLead, queryLeads, type LeadCard, type LeadPatch } from "./leads";
 import { getDocTree, type DocNode } from "./data";
-import { insertTask, patchTask, type TaskPatch } from "./task-service";
+import { checkFieldValues, insertTask, patchTask, type TaskPatch } from "./task-service";
 import { queryTasks, type TaskCard } from "./tasks-query";
 import { htmlToText, markdownToHtml } from "./text";
 import { importTickTick, type TickTickData } from "./ticktick-import";
@@ -43,6 +43,10 @@ function taskSummary(t: TaskCard) {
     priority: t.priority,
     assignee: t.assigneeName,
     dueDate: t.dueDate,
+    // extra fields like Category and Effort (long notes shortened; get_task has them in full)
+    fields: Object.fromEntries(
+      Object.entries(t.properties ?? {}).map(([k, v]) => [k, v.length > 120 ? `${v.slice(0, 117)}…` : v]),
+    ),
   };
 }
 
@@ -145,10 +149,23 @@ export function buildMcpServer(me: CurrentUser) {
 
   server.registerTool(
     "list_projects",
-    { title: "List projects", description: "Lists active projects with their keys.", annotations: { readOnlyHint: true } },
+    {
+      title: "List projects",
+      description:
+        "Lists active projects with their keys, their extra task fields (e.g. Category, Effort), the allowed choices for those fields, and which field the board groups by.",
+      annotations: { readOnlyHint: true },
+    },
     async () => {
       const rows = await db
-        .select({ key: projects.key, name: projects.name, description: projects.description, id: projects.id })
+        .select({
+          key: projects.key,
+          name: projects.name,
+          description: projects.description,
+          id: projects.id,
+          fields: projects.fields,
+          fieldChoices: projects.fieldOptions,
+          boardGroupsBy: projects.boardGroup,
+        })
         .from(projects)
         .where(eq(projects.archived, false))
         .orderBy(asc(projects.name));
@@ -254,6 +271,10 @@ export function buildMcpServer(me: CurrentUser) {
         priority: priorityEnum.optional(),
         dueDate: isoDate.optional(),
         lead: z.string().optional().describe("Lead id or company name, to make this a follow-up task for that lead"),
+        fields: z
+          .record(z.string(), z.string())
+          .optional()
+          .describe("Values for the project's extra fields, e.g. {\"Category\": \"QA & Testing\", \"Effort\": \"M - Medium\"}. list_projects shows each project's fields and choices. An empty string clears a field."),
       },
     },
     async (a) => {
@@ -265,6 +286,12 @@ export function buildMcpServer(me: CurrentUser) {
         leadId = l.id;
       }
       if (!p) return fail(`No project matches "${a.project}". Use list_projects.`);
+      let properties: Record<string, string> = {};
+      if (a.fields) {
+        const checked = await checkFieldValues(p.id, a.fields);
+        if ("error" in checked) return fail(checked.error!);
+        properties = Object.fromEntries(Object.entries(checked.values).filter(([, v]) => v));
+      }
       let assigneeId: string | null = null;
       if (a.assignee) {
         assigneeId = await findPerson(a.assignee, me);
@@ -279,6 +306,7 @@ export function buildMcpServer(me: CurrentUser) {
         assigneeId,
         dueDate: a.dueDate ?? null,
         leadId,
+        properties,
         creatorId: me.id,
       });
       return json({ ref: t.ref, id: t.id, url: `/tasks/${t.id}` });
@@ -299,6 +327,10 @@ export function buildMcpServer(me: CurrentUser) {
         priority: priorityEnum.optional(),
         assignee: z.string().optional(),
         dueDate: z.union([isoDate, z.literal("")]).optional(),
+        fields: z
+          .record(z.string(), z.string())
+          .optional()
+          .describe("Values for the project's extra fields, e.g. {\"Category\": \"QA & Testing\", \"Effort\": \"M - Medium\"}. list_projects shows each project's fields and choices. An empty string clears a field."),
       },
       annotations: { idempotentHint: true },
     },
@@ -318,6 +350,12 @@ export function buildMcpServer(me: CurrentUser) {
           if (!uid) return fail(`No teammate matches "${a.assignee}". Use list_people.`);
           patch.assigneeId = uid;
         }
+      }
+      if (a.fields && Object.keys(a.fields).length) {
+        const [row] = await db.select({ projectId: tasks.projectId }).from(tasks).where(eq(tasks.id, id));
+        const checked = await checkFieldValues(row.projectId, a.fields);
+        if ("error" in checked) return fail(checked.error!);
+        patch.properties = checked.values;
       }
       await patchTask(id, patch, me.id);
       const [t] = await queryTasks([eq(tasks.id, id)]);

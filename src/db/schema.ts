@@ -199,6 +199,10 @@ export const projects = pgTable("projects", {
   taskCounter: integer("task_counter").notNull().default(0),
   // extra columns shown in the table view, in order (e.g. imported Notion properties)
   fields: text("fields").array().notNull().default(sql`'{}'::text[]`),
+  // the allowed values of a field, in board order (e.g. Category: Front-End Development, ...)
+  fieldOptions: jsonb("field_options").$type<Record<string, string[]>>().notNull().default({}),
+  // the board shows one board per value of this field (like Notion's grouped boards); "" = one board
+  boardGroup: text("board_group").notNull().default(""),
   createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
   ...timestamps,
 });

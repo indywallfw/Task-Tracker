@@ -189,6 +189,18 @@ export default async function TaskPage({ params }: PageProps<"/tasks/[id]">) {
             <form action={updateTaskProperty}>
               <input type="hidden" name="id" value={task.id} />
               <input type="hidden" name="field" value={f} />
+              {project.fieldOptions[f]?.length ? (
+                <AutoSubmitSelect className="input py-1.5" name="value" defaultValue={task.properties[f] ?? ""}>
+                  <option value="">Empty</option>
+                  {/* keep a value that isn't one of the choices visible */}
+                  {task.properties[f] && !project.fieldOptions[f].includes(task.properties[f]) && (
+                    <option value={task.properties[f]}>{task.properties[f]}</option>
+                  )}
+                  {project.fieldOptions[f].map((o) => (
+                    <option key={o} value={o}>{o}</option>
+                  ))}
+                </AutoSubmitSelect>
+              ) : (
               <SubmitOnBlurTextarea
                 className="input py-1.5 text-sm"
                 name="value"
@@ -196,6 +208,7 @@ export default async function TaskPage({ params }: PageProps<"/tasks/[id]">) {
                 defaultValue={task.properties[f] ?? ""}
                 placeholder="Empty"
               />
+              )}
             </form>
           </Property>
         ))}

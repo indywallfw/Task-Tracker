@@ -92,6 +92,13 @@
       "when": 1796000000000,
       "tag": "0012_indyscan_suite",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796067443064,
+      "tag": "0013_board_groups",
+      "breakpoints": true
     }
   ]
 }

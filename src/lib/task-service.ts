@@ -64,15 +64,46 @@ export type TaskPatch = Partial<{
   dueDate: string | null;
   linkedDocId: string | null;
   description: string;
+  // extra project fields to set; an empty value clears that field
+  properties: Record<string, string>;
 }>;
 
 /** actorId: who made the change, so a new owner hears about it (and the actor doesn't). */
 export async function patchTask(id: string, patch: TaskPatch, actorId?: string) {
   const [before] = patch.assigneeId !== undefined ? await db.select({ a: tasks.assigneeId }).from(tasks).where(eq(tasks.id, id)) : [];
-  const set: Record<string, unknown> = { ...patch };
+  const { properties, ...rest } = patch;
+  const set: Record<string, unknown> = { ...rest };
+  if (properties && Object.keys(properties).length) {
+    const add = Object.fromEntries(Object.entries(properties).filter(([, v]) => v));
+    const drop = Object.keys(properties).filter((k) => !properties[k]);
+    set.properties = sql`(${tasks.properties} || ${JSON.stringify(add)}::jsonb) - ${drop}::text[]`;
+  }
   if (patch.status) set.completedAt = patch.status === "done" ? new Date() : null;
   const [t] = await db.update(tasks).set(set).where(eq(tasks.id, id)).returning();
   await syncTaskTodos([id]);
   if (actorId && patch.assigneeId && patch.assigneeId !== before?.a) await notifyAssigned([id], actorId, "assigned");
   return t;
+}
+
+/**
+ * Checks extra field values against the project: the field must be one of its fields, and when
+ * the field has fixed choices (e.g. Category) the value must be one of them (any case).
+ * Returns the values with field names and choices spelled as the project has them.
+ */
+export async function checkFieldValues(projectId: string, values: Record<string, string>) {
+  const [p] = await db.select({ fields: projects.fields, options: projects.fieldOptions }).from(projects).where(eq(projects.id, projectId));
+  if (!p) return { error: "Project not found." };
+  const out: Record<string, string> = {};
+  for (const [rawField, rawValue] of Object.entries(values)) {
+    const field = p.fields.find((f) => f.toLowerCase() === rawField.trim().toLowerCase());
+    if (!field) return { error: `"${rawField}" isn't a field of this project. Its fields: ${p.fields.join(", ") || "none"}.` };
+    const value = rawValue.trim();
+    const choices = p.options[field];
+    if (value && choices?.length) {
+      const match = choices.find((c) => c.toLowerCase() === value.toLowerCase());
+      if (!match) return { error: `"${value}" isn't a choice for ${field}. Choices: ${choices.join(", ")}.` };
+      out[field] = match;
+    } else out[field] = value;
+  }
+  return { values: out };
 }
