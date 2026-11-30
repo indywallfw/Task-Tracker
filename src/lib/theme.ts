@@ -16,4 +16,4 @@ export async function getTheme(): Promise<Theme> {
   return isTheme(v) ? v : "dark";
 }
 
-export const THEME_COLORS = { dark: "#1a1817", light: "#fbfbfa" };
+export const THEME_COLORS = { dark: "#0a0c10", light: "#fbfbfc" };

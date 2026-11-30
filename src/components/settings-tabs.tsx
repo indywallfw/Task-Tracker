@@ -19,7 +19,7 @@ export function SettingsTabs({ tabs }: { tabs: { href: string; label: string }[]
             aria-current={active ? "page" : undefined}
             className={`shrink-0 border-b-2 px-3 py-2.5 text-sm ${
               active
-                ? "border-stone-900 font-medium text-stone-900"
+                ? "border-brand font-medium text-stone-900"
                 : "border-transparent text-stone-500 hover:text-stone-800"
             }`}
           >

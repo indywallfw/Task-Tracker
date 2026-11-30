@@ -16,8 +16,9 @@ function NavLink({ href, children }: { href: string; children: React.ReactNode }
   return (
     <Link
       href={href}
-      className={`block truncate rounded-md px-2 py-2 text-sm md:py-1.5 ${
-        active ? "bg-stone-200/70 font-medium text-stone-900" : "text-stone-600 hover:bg-stone-200/50"
+      aria-current={active ? "page" : undefined}
+      className={`group block truncate rounded-md px-2 py-2 text-sm md:py-1.5 ${
+        active ? "bg-brand font-medium text-on-brand" : "text-stone-600 hover:bg-stone-200/50"
       }`}
     >
       {children}
@@ -33,7 +34,7 @@ function DocItem({ node, depth, defaultOpen = false }: { node: DocNode; depth: n
     <li>
       <div
         className={`group flex items-center rounded-md pr-1 text-sm ${
-          active ? "bg-stone-200/70 font-medium" : "hover:bg-stone-200/50"
+          active ? "bg-brand-soft font-medium" : "hover:bg-stone-200/50"
         }`}
         style={{ paddingLeft: depth * 12 }}
       >
@@ -200,7 +201,7 @@ export function Sidebar({
                     .filter((p) => p.productId === prod.id && !p.sprintTracker)
                     .map((p) => (
                       <NavLink key={p.id} href={`/projects/${p.id}`}>
-                        <span className="mr-1.5 font-mono text-xs text-stone-400">{p.key}</span>
+                        <span className="mr-1.5 font-mono text-xs text-stone-400 group-aria-[current=page]:text-on-brand/75">{p.key}</span>
                         {p.name}
                       </NavLink>
                     ))}
@@ -210,7 +211,7 @@ export function Sidebar({
                     .filter((p) => p.productId === prod.id && p.sprintTracker)
                     .map((p) => (
                       <NavLink key={p.id} href={`/projects/${p.id}`}>
-                        <span className="mr-1.5 font-mono text-xs text-stone-400">{p.key}</span>
+                        <span className="mr-1.5 font-mono text-xs text-stone-400 group-aria-[current=page]:text-on-brand/75">{p.key}</span>
                         {p.name}
                       </NavLink>
                     ))}
@@ -252,7 +253,7 @@ export function Sidebar({
           <div className="space-y-0.5">
             {looseProjects.map((p) => (
               <NavLink key={p.id} href={`/projects/${p.id}`}>
-                <span className="mr-1.5 font-mono text-xs text-stone-400">{p.key}</span>
+                <span className="mr-1.5 font-mono text-xs text-stone-400 group-aria-[current=page]:text-on-brand/75">{p.key}</span>
                 {p.name}
               </NavLink>
             ))}

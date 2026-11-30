@@ -66,12 +66,12 @@ function ThemeSwatch({ value }: { value: string }) {
   const half = "inline-block h-full w-1/2";
   return (
     <span className="inline-flex h-4 w-4 overflow-hidden rounded-full border border-stone-300" aria-hidden>
-      {value === "dark" && <span className="h-full w-full bg-[#1a1817]" />}
-      {value === "light" && <span className="h-full w-full bg-[#fbfbfa]" />}
+      {value === "dark" && <span className="h-full w-full bg-[#0a0c10]" />}
+      {value === "light" && <span className="h-full w-full bg-[#fbfbfc]" />}
       {value === "system" && (
         <>
-          <span className={`${half} bg-[#fbfbfa]`} />
-          <span className={`${half} bg-[#1a1817]`} />
+          <span className={`${half} bg-[#fbfbfc]`} />
+          <span className={`${half} bg-[#0a0c10]`} />
         </>
       )}
     </span>

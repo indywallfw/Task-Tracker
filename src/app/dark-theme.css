@@ -1,20 +1,22 @@
 /* Generated: dark mode flips Tailwind's palette so existing classes adapt. */
 html.dark {
   color-scheme: dark;
-  --background: oklch(15.5% 0.004 50);
-  --foreground: oklch(93% 0.003 60);
-  --color-white: oklch(20.5% 0.005 52);
-  --color-stone-50: oklch(18.5% 0.005 52);
-  --color-stone-100: oklch(25.5% 0.006 52);
-  --color-stone-200: oklch(29% 0.006 52);
-  --color-stone-300: oklch(37% 0.008 56);
-  --color-stone-400: oklch(56% 0.011 58);
-  --color-stone-500: oklch(66% 0.011 58);
-  --color-stone-600: oklch(75% 0.009 60);
-  --color-stone-700: oklch(83% 0.006 60);
-  --color-stone-800: oklch(89% 0.004 60);
-  --color-stone-900: oklch(94% 0.003 60);
-  --color-stone-950: oklch(97.5% 0.002 60);
+  --brand-soft: #17254a;
+  --link: #6d83ff;
+  --background: #0a0c10;
+  --foreground: #e8ecf1;
+  --color-white: #0d1014;
+  --color-stone-50: #0f1217;
+  --color-stone-100: #14181e;
+  --color-stone-200: #1c2128;
+  --color-stone-300: #2a2f37;
+  --color-stone-400: #5e6775;
+  --color-stone-500: #7a8494;
+  --color-stone-600: #9aa3b1;
+  --color-stone-700: #b9c0cb;
+  --color-stone-800: #d3d8df;
+  --color-stone-900: #e8ecf1;
+  --color-stone-950: #f4f6f9;
   --color-red-50: oklch(25.8% 0.092 26.042);
   --color-red-100: oklch(39.6% 0.141 25.723);
   --color-red-200: oklch(44.4% 0.177 26.899);

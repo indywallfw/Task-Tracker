@@ -165,7 +165,7 @@ function DocRow({ id, title, icon, indent = 0, onPick }: { id: string; title: st
       <Link
         href={`/docs/${id}`}
         onClick={onPick}
-        className={`block truncate rounded-md px-2 py-2 text-sm md:py-1 ${active ? "bg-stone-100 font-medium" : "text-stone-700 hover:bg-stone-100"}`}
+        className={`block truncate rounded-md px-2 py-2 text-sm md:py-1 ${active ? "bg-brand-soft font-medium" : "text-stone-700 hover:bg-stone-100"}`}
         style={{ paddingLeft: 8 + indent * 14 }}
       >
         {icon ?? "📄"} {title || "Untitled"}

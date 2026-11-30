@@ -5,13 +5,40 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --background: #fbfbfa;
-  --foreground: #1f1f1e;
+  --background: oklch(98.5% 0.002 250);
+  --foreground: oklch(21% 0.012 255);
+  --brand-soft: oklch(94% 0.03 265);
+  --link: #2d54e0;
+}
+
+/* Colours from the Indywall console: blue #2d54e0 for selected items and
+   primary actions, navy #17254a for soft highlights, periwinkle links. */
+@theme {
+  --color-brand: #2d54e0;
+  --color-brand-strong: #2447c4;
+  --color-accent: #fe7a19;
+  --color-on-brand: #ffffff;
+  --color-navy: #17254a;
+
+  /* Neutral cool greys (replaces Tailwind stone). */
+  --color-stone-50: oklch(98.5% 0.002 250);
+  --color-stone-100: oklch(96.7% 0.003 250);
+  --color-stone-200: oklch(92.5% 0.005 252);
+  --color-stone-300: oklch(87% 0.008 253);
+  --color-stone-400: oklch(70.5% 0.015 255);
+  --color-stone-500: oklch(55.5% 0.02 256);
+  --color-stone-600: oklch(44.5% 0.022 257);
+  --color-stone-700: oklch(37.5% 0.022 258);
+  --color-stone-800: oklch(27.5% 0.018 258);
+  --color-stone-900: oklch(21% 0.012 255);
+  --color-stone-950: oklch(14.5% 0.008 255);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-brand-soft: var(--brand-soft);
+  --color-link: var(--link);
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -25,10 +52,10 @@ body {
 @layer components {
 /* Form controls */
 .input {
-  @apply w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-base outline-none sm:text-sm focus:border-stone-500 focus:ring-2 focus:ring-stone-200;
+  @apply w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-base outline-none sm:text-sm focus:border-brand focus:ring-2 focus:ring-brand/20;
 }
 .btn {
-  @apply inline-flex items-center justify-center gap-1.5 rounded-md bg-stone-900 px-3 py-2 text-sm font-medium text-white hover:bg-stone-700 disabled:opacity-50;
+  @apply inline-flex items-center justify-center gap-1.5 rounded-md bg-brand px-3 py-2 text-sm font-medium text-on-brand hover:bg-brand-strong disabled:opacity-50;
 }
 .btn-secondary {
   @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-stone-800 hover:bg-stone-100 disabled:opacity-50;
@@ -56,7 +83,7 @@ body {
 .prose-doc p { @apply my-1.5; }
 .prose-doc ul { @apply my-2 list-disc pl-6; }
 .prose-doc ol { @apply my-2 list-decimal pl-6; }
-.prose-doc a { @apply text-blue-700 underline; }
+.prose-doc a { @apply text-link underline; }
 .prose-doc img { @apply h-auto max-w-full; }
 .prose-doc blockquote { @apply my-3 border-l-4 border-stone-300 pl-4 text-stone-600; }
 .prose-doc code { @apply rounded bg-stone-100 px-1 py-0.5 font-mono text-[13px]; }
