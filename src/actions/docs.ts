@@ -6,6 +6,7 @@ import { eq, inArray, isNull, max } from "drizzle-orm";
 import { z } from "zod";
 import { db, docs } from "@/db";
 import { requireUser } from "@/lib/auth";
+import { descendantIds, relatedDocsFor } from "@/lib/related-docs";
 
 export async function createDoc(formData: FormData) {
   const user = await requireUser();
@@ -87,4 +88,21 @@ export async function deleteDoc(formData: FormData) {
   await db.delete(docs).where(inArray(docs.id, [...toDelete]));
   revalidatePath("/", "layout");
   redirect(doc?.parentId ? `/docs/${doc.parentId}` : "/docs");
+}
+
+/** The docs panel: pages that belong with whatever page the user is on. */
+export async function getRelatedDocs(pathname: string) {
+  await requireUser();
+  return relatedDocsFor(z.string().max(300).parse(pathname));
+}
+
+/** Put a page and every page under it in a product (or none). */
+export async function setDocProduct(formData: FormData) {
+  await requireUser();
+  const id = z.string().uuid().parse(formData.get("id"));
+  const raw = formData.get("productId");
+  const productId = raw ? z.string().uuid().parse(raw) : null;
+  const ids = [id, ...(await descendantIds([id]))];
+  await db.update(docs).set({ productId }).where(inArray(docs.id, ids));
+  revalidatePath("/", "layout");
 }

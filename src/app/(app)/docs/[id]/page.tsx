@@ -5,7 +5,8 @@ import { z } from "zod";
 import { db, docs, projects, tasks, users } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { getDocPath } from "@/lib/data";
-import { createDoc, deleteDoc, moveDoc } from "@/actions/docs";
+import { createDoc, deleteDoc, moveDoc, setDocProduct } from "@/actions/docs";
+import { getActiveProducts } from "@/lib/products";
 import { DocEditor } from "@/components/doc-editor";
 import { ConfirmButton } from "@/components/confirm-button";
 import { AutoSubmitSelect } from "@/components/auto-submit";
@@ -30,7 +31,7 @@ export default async function DocPage({ params }: PageProps<"/docs/[id]">) {
     .where(eq(docs.id, id));
   if (!doc) notFound();
 
-  const [path, children, allDocs, linkedTasks] = await Promise.all([
+  const [path, children, allDocs, linkedTasks, productList] = await Promise.all([
     getDocPath(id),
     db.select({ id: docs.id, title: docs.title, icon: docs.icon }).from(docs).where(eq(docs.parentId, id)).orderBy(asc(docs.position)),
     db.select({ id: docs.id, title: docs.title }).from(docs).orderBy(asc(docs.title)),
@@ -39,12 +40,18 @@ export default async function DocPage({ params }: PageProps<"/docs/[id]">) {
       .from(tasks)
       .innerJoin(projects, eq(projects.id, tasks.projectId))
       .where(eq(tasks.linkedDocId, id)),
+    getActiveProducts(),
   ]);
+  const product = productList.find((p) => p.id === doc.doc.productId);
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-5 md:px-8 md:py-8">
       <nav className="mb-6 flex flex-wrap items-center gap-1 break-words text-sm text-stone-500">
-        <Link href="/docs" className="hover:underline">Docs</Link>
+        {product ? (
+          <Link href={`/products/${product.id}?tab=docs`} className="hover:underline">{product.name}</Link>
+        ) : (
+          <Link href="/docs" className="hover:underline">Docs</Link>
+        )}
         {path.slice(0, -1).map((p) => (
           <span key={p.id} className="min-w-0">
             {" / "}
@@ -109,6 +116,16 @@ export default async function DocPage({ params }: PageProps<"/docs/[id]">) {
               .map((d) => (
                 <option key={d.id} value={d.id}>{d.title || "Untitled"}</option>
               ))}
+          </AutoSubmitSelect>
+        </form>
+        <form action={setDocProduct} className="flex min-w-0 items-center gap-2 text-sm text-stone-500">
+          <input type="hidden" name="id" value={id} />
+          <span title="Moves this page and all of its sub-pages">Product</span>
+          <AutoSubmitSelect className="input w-full min-w-0 py-1.5 sm:w-48" name="productId" defaultValue={doc.doc.productId ?? ""}>
+            <option value="">(None)</option>
+            {productList.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
           </AutoSubmitSelect>
         </form>
         <form action={deleteDoc} className="ml-auto">

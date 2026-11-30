@@ -6,6 +6,7 @@ import { and, eq, inArray, isNull, max, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db, docs, productMembers, products, projects, sprints, tasks, todos } from "@/db";
 import { requireAdmin, requireUser } from "@/lib/auth";
+import { descendantIds } from "@/lib/related-docs";
 import { PROJECT_STATUSES, SPRINT_STATUSES } from "@/lib/project-meta";
 import { PRODUCT_TEMPLATES, seedProductTemplates } from "@/lib/product-templates";
 import { insertTask } from "@/lib/task-service";
@@ -378,7 +379,9 @@ export async function linkDocToProduct(formData: FormData) {
   const productId = optionalId.parse(formData.get("productId") ?? "");
   const docId = z.uuid().safeParse(formData.get("docId"));
   if (!docId.success) return;
-  await db.update(docs).set({ productId }).where(eq(docs.id, docId.data));
+  // sub-pages go with their page, so a whole section moves together
+  const ids = [docId.data, ...(await descendantIds([docId.data]))];
+  await db.update(docs).set({ productId }).where(inArray(docs.id, ids));
   refresh(productId);
   revalidatePath(`/docs/${docId.data}`);
 }
