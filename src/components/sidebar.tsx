@@ -232,7 +232,7 @@ function ProductItem({
                 <ProjectLink key={p.id} project={p} />
               ))}
           </SubPanel>
-          <SubPanel id={`product:${prod.id}:sprints`} href={`/products/${prod.id}?tab=sprints`} title="Sprints">
+          <SubPanel id={`product:${prod.id}:sprints`} href={`/products/${prod.id}?tab=sprints`} title="Sprints" defaultOpen={false}>
             <NavLink href={`/products/${prod.id}?tab=sprints`}>🏃 Sprint planning</NavLink>
             {projects
               .filter((p) => p.sprintTracker)
