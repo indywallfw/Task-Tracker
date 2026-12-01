@@ -106,6 +106,17 @@ async function findTask(ref: string) {
   return old?.id ?? null;
 }
 
+/**
+ * Clients connected before `version` existed can still send it as fields.Version: it's
+ * taken out of the fields and used as the version.
+ */
+function splitVersion<T extends { fields?: Record<string, string>; version?: string }>(a: T): T {
+  const key = Object.keys(a.fields ?? {}).find((k) => k.trim().toLowerCase() === "version");
+  if (!key) return a;
+  const { [key]: v, ...fields } = a.fields!;
+  return { ...a, fields, version: a.version ?? v };
+}
+
 /** The task's product's release with this version, created as planned if new. */
 async function versionId(taskOrProjectId: { projectId: string }, v: string) {
   const [p] = await db.select({ productId: projects.productId }).from(projects).where(eq(projects.id, taskOrProjectId.projectId));
@@ -326,14 +337,15 @@ export function buildMcpServer(me: CurrentUser) {
         fields: z
           .record(z.string(), z.string())
           .optional()
-          .describe("Values for the project's extra fields, e.g. {\"Category\": \"QA & Testing\", \"Effort\": \"M - Medium\"}. list_projects shows each project's fields and choices. An empty string clears a field."),
+          .describe("Values for the project's extra fields, e.g. {\"Category\": \"QA & Testing\", \"Effort\": \"M - Medium\"}. list_projects shows each project's fields and choices. An empty string clears a field. \"Version\" here sets the version."),
         version: z
           .string()
           .optional()
           .describe("The product version this task ships in, e.g. \"1.0.16\" (created if new). An empty string clears it. list_versions shows a product's versions."),
       },
     },
-    async (a) => {
+    async (input) => {
+      const a = splitVersion(input);
       const p = await findProject(a.project);
       let leadId: string | null = null;
       if (a.lead) {
@@ -394,7 +406,7 @@ export function buildMcpServer(me: CurrentUser) {
         fields: z
           .record(z.string(), z.string())
           .optional()
-          .describe("Values for the project's extra fields, e.g. {\"Category\": \"QA & Testing\", \"Effort\": \"M - Medium\"}. list_projects shows each project's fields and choices. An empty string clears a field."),
+          .describe("Values for the project's extra fields, e.g. {\"Category\": \"QA & Testing\", \"Effort\": \"M - Medium\"}. list_projects shows each project's fields and choices. An empty string clears a field. \"Version\" here sets the version."),
         version: z
           .string()
           .optional()
@@ -402,7 +414,8 @@ export function buildMcpServer(me: CurrentUser) {
       },
       annotations: { idempotentHint: true },
     },
-    async (a) => {
+    async (input) => {
+      const a = splitVersion(input);
       const id = await findTask(a.ref);
       if (!id) return fail(`No task ${a.ref}.`);
       const patch: TaskPatch = {};
