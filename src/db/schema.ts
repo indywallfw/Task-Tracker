@@ -313,6 +313,18 @@ export const tasks = pgTable(
   ],
 );
 
+/** My work bookkeeping per person: visits (for "since your last visit") and the weekly card. */
+export const homeVisits = pgTable("home_visits", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  // the latest visit, and the one before it (what "Needs you" counts from)
+  lastAt: timestamp("last_at", { withTimezone: true }).defaultNow().notNull(),
+  prevAt: timestamp("prev_at", { withTimezone: true }),
+  // Monday of the week whose "Last week" card was dismissed
+  weekDismissed: date("week_dismissed"),
+});
+
 /** Client leads (CRM). */
 export const leads = pgTable(
   "leads",
