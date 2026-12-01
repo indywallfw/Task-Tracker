@@ -91,15 +91,17 @@ function Section({
   href,
   title,
   action,
+  defaultOpen = true,
   children,
 }: {
   id: string;
   href: string;
   title: React.ReactNode;
   action?: React.ReactNode;
+  defaultOpen?: boolean;
   children: React.ReactNode;
 }) {
-  const [open, toggle] = usePanel(`section:${id}`, true);
+  const [open, toggle] = usePanel(`section:${id}`, defaultOpen);
   return (
     <div>
       <div className="flex items-center justify-between pb-1 pr-2">
@@ -173,15 +175,17 @@ function SubPanel({
   href,
   title,
   action,
+  defaultOpen = true,
   children,
 }: {
   id: string;
   href: string;
   title: React.ReactNode;
   action?: React.ReactNode;
+  defaultOpen?: boolean;
   children: React.ReactNode;
 }) {
-  const [open, toggle] = usePanel(id, true);
+  const [open, toggle] = usePanel(id, defaultOpen);
   return (
     <div>
       <div className="flex items-center justify-between pt-1.5 text-[11px] font-medium uppercase tracking-wide text-stone-400">
@@ -259,6 +263,7 @@ function ProductItem({
             id={`product:${prod.id}:docs`}
             href={`/products/${prod.id}?tab=docs`}
             title="Docs"
+            defaultOpen={false}
             action={
               <form action={createProductDoc}>
                 <input type="hidden" name="productId" value={prod.id} />
@@ -424,6 +429,7 @@ export function Sidebar({
           id="docs"
           href="/docs"
           title={products.length ? "Other docs" : "Docs"}
+          defaultOpen={false}
           action={
             <form action={createDoc}>
               <button className="px-1 text-stone-400 hover:text-stone-800" title="New page">
