@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { AppMark } from "@/components/id-mark";
 
 export default function AuthLayout({ children }: LayoutProps<"/">) {
@@ -8,6 +9,9 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
         <span className="text-lg font-semibold tracking-tight">IndypenDance</span>
       </div>
       <div className="card w-full max-w-sm p-6 shadow-sm">{children}</div>
+      <Link href="/privacy" className="text-xs text-stone-500 hover:text-stone-700 hover:underline">
+        Privacy policy
+      </Link>
     </main>
   );
 }

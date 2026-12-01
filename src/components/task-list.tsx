@@ -24,25 +24,26 @@ export function TaskList({
         <Link
           key={t.id}
           href={`/tasks/${t.id}`}
-          className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-stone-50"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm hover:bg-stone-50 sm:flex-nowrap"
         >
-          <span className="w-16 shrink-0 font-mono text-xs text-stone-400">
+          <span className="shrink-0 font-mono text-xs text-stone-400 sm:w-16">
             {t.projectKey}-{t.number}
           </span>
-          <span className={`min-w-0 flex-1 truncate ${t.status === "done" ? "text-stone-400 line-through" : ""}`}>
+          {/* phones: title gets its own first line, details go underneath */}
+          <span className={`order-first min-w-0 basis-full truncate sm:order-none sm:basis-auto sm:flex-1 ${t.status === "done" ? "text-stone-400 line-through" : ""}`}>
             {t.title}
           </span>
           {showProject && <span className="hidden text-xs text-stone-500 md:inline">{t.projectName}</span>}
-          <span className="w-16 text-right">
+          <span className="sm:w-16 sm:text-right">
             <PriorityText priority={t.priority} />
           </span>
-          <span className="w-28 text-right">
+          <span className="sm:w-28 sm:text-right">
             <DueDate date={t.dueDate} done={t.status === "done"} />
           </span>
-          <span className="w-28">
+          <span className="sm:w-28">
             <StatusPill status={t.status} />
           </span>
-          <span className="w-6">
+          <span className="ml-auto w-6 sm:ml-0">
             <Avatar name={t.assigneeName} />
           </span>
         </Link>

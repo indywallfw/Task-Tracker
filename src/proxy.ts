@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 // Optimistic check only: real session validation happens on the server in
 // requireUser(). This just sends visitors without a cookie to the login page.
-const PUBLIC = ["/login", "/setup"];
+const PUBLIC = ["/login", "/setup", "/privacy"];
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;

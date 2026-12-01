@@ -15,8 +15,9 @@ export function LeadList({ leads, empty = "No leads here." }: { leads: LeadCard[
   return (
     <div className="card divide-y divide-stone-100">
       {sorted.map((l) => (
-        <Link key={l.id} href={`/leads/${l.id}`} className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-stone-50">
-          <span className="min-w-0 flex-1 truncate">
+        <Link key={l.id} href={`/leads/${l.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm hover:bg-stone-50 sm:flex-nowrap">
+          {/* phones: company gets its own first line, details go underneath */}
+          <span className="min-w-0 basis-full truncate sm:basis-auto sm:flex-1">
             <span className="font-medium">{l.company}</span>
             {l.contactName && <span className="text-stone-500"> · {l.contactName}</span>}
           </span>
@@ -24,13 +25,13 @@ export function LeadList({ leads, empty = "No leads here." }: { leads: LeadCard[
             <ProductTags products={l.products} />
           </span>
           <span className="hidden w-20 text-xs text-stone-500 lg:block">{l.source ? sourceLabel(l.source) : ""}</span>
-          <span className="w-40 text-right">
+          <span className="sm:w-40 sm:text-right">
             <FollowUp date={l.nextFollowUp} open={isOpen(l.stage)} />
           </span>
-          <span className="w-28">
+          <span className="sm:w-28">
             <StagePill stage={l.stage} />
           </span>
-          <span className="w-6">
+          <span className="ml-auto w-6 sm:ml-0">
             <Avatar name={l.ownerName} />
           </span>
         </Link>
