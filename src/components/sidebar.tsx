@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { AppMark } from "./id-mark";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { logout } from "@/actions/auth";
 import { createDoc } from "@/actions/docs";
 import { createProductDoc } from "@/actions/products";
@@ -26,10 +26,100 @@ function NavLink({ href, children }: { href: string; children: React.ReactNode }
   );
 }
 
-function DocItem({ node, depth, defaultOpen = false }: { node: DocNode; depth: number; defaultOpen?: boolean }) {
+/**
+ * Open/closed state of a sidebar panel, remembered in this browser. Read after mount so the
+ * server render (which can't see it) and the first client render match.
+ */
+const STORE = "sidebar-open";
+function readStore(): Record<string, boolean> {
+  try {
+    return JSON.parse(localStorage.getItem(STORE) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+const CHANGED = "sidebar-open-change";
+const subscribe = (cb: () => void) => {
+  window.addEventListener(CHANGED, cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    window.removeEventListener(CHANGED, cb);
+    window.removeEventListener("storage", cb);
+  };
+};
+const snapshot = () => {
+  try {
+    return localStorage.getItem(STORE) ?? "{}";
+  } catch {
+    return "{}";
+  }
+};
+function usePanel(key: string, defaultOpen: boolean) {
+  // the server render can't see this browser's choices, so it uses the defaults
+  const raw = useSyncExternalStore(subscribe, snapshot, () => "{}");
+  let saved: boolean | undefined;
+  try {
+    saved = JSON.parse(raw)[key];
+  } catch {}
+  const open = saved ?? defaultOpen;
+  const toggle = () => {
+    try {
+      localStorage.setItem(STORE, JSON.stringify({ ...readStore(), [key]: !open }));
+    } catch {}
+    window.dispatchEvent(new Event(CHANGED));
+  };
+  return [open, toggle] as const;
+}
+
+function Chevron({ open, onClick, label, className = "" }: { open: boolean; onClick: () => void; label: string; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`w-5 shrink-0 text-xs text-stone-400 hover:text-stone-800 ${className}`}
+      aria-label={`${open ? "Collapse" : "Expand"} ${label}`}
+      aria-expanded={open}
+    >
+      {open ? "▾" : "▸"}
+    </button>
+  );
+}
+
+/** A top-level sidebar section (Products, Other projects, Other docs) with a collapse chevron. */
+function Section({
+  id,
+  href,
+  title,
+  action,
+  children,
+}: {
+  id: string;
+  href: string;
+  title: React.ReactNode;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const [open, toggle] = usePanel(`section:${id}`, true);
+  return (
+    <div>
+      <div className="flex items-center justify-between pb-1 pr-2">
+        <div className="flex min-w-0 items-center">
+          <Chevron open={open} onClick={toggle} label={String(title)} />
+          <Link href={href} className="label mb-0 hover:text-stone-800">
+            {title}
+          </Link>
+        </div>
+        {action}
+      </div>
+      {open && children}
+    </div>
+  );
+}
+
+function DocItem({ node, depth }: { node: DocNode; depth: number }) {
   const path = usePathname();
   const active = path === `/docs/${node.id}`;
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = usePanel(`doc:${node.id}`, false);
   return (
     <li>
       <div
@@ -40,7 +130,7 @@ function DocItem({ node, depth, defaultOpen = false }: { node: DocNode; depth: n
       >
         <button
           type="button"
-          onClick={() => setOpen(!open)}
+          onClick={setOpen}
           className={`w-5 shrink-0 text-xs text-stone-400 ${node.children.length ? "" : "invisible"}`}
           aria-label={open ? "Collapse" : "Expand"}
         >
@@ -60,7 +150,7 @@ function DocItem({ node, depth, defaultOpen = false }: { node: DocNode; depth: n
       {open && node.children.length > 0 && (
         <ul>
           {node.children.map((c) => (
-            <DocItem key={c.id} node={c} depth={depth + 1} defaultOpen={defaultOpen} />
+            <DocItem key={c.id} node={c} depth={depth + 1} />
           ))}
         </ul>
       )}
@@ -68,39 +158,124 @@ function DocItem({ node, depth, defaultOpen = false }: { node: DocNode; depth: n
   );
 }
 
-function PipelineLinks({
-  productId,
-  pipeline,
-}: {
-  productId: string;
-  pipeline?: { version: string; name: string; kind: string; percent: number };
-}) {
-  const href = `/products/${productId}?tab=pipeline`;
+function ProjectLink({ project }: { project: { id: string; name: string; key: string } }) {
   return (
-    <>
-      <SubHead href={href}>{!pipeline || pipeline.kind === "update" ? "Update pipeline" : "Launch Readiness Pipeline"}</SubHead>
-      <NavLink href={href}>
-        {pipeline ? (
-          <>
-            🚀 {pipeline.version}
-            {pipeline.name ? ` ${pipeline.name}` : ""}
-            <span className="ml-1.5 text-xs text-stone-400">{pipeline.percent}%</span>
-          </>
-        ) : (
-          <span className="text-stone-400">🚀 Start the next update</span>
-        )}
-      </NavLink>
-    </>
+    <NavLink href={`/projects/${project.id}`}>
+      <span className="mr-1.5 font-mono text-xs text-stone-400 group-aria-[current=page]:text-on-brand/75">{project.key}</span>
+      {project.name}
+    </NavLink>
   );
 }
 
-function SubHead({ href, children, action }: { href: string; children: React.ReactNode; action?: React.ReactNode }) {
+/** A product's sub-section (Projects, Sprints, pipeline, Docs): its heading toggles it. */
+function SubPanel({
+  id,
+  href,
+  title,
+  action,
+  children,
+}: {
+  id: string;
+  href: string;
+  title: React.ReactNode;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const [open, toggle] = usePanel(id, true);
   return (
-    <div className="flex items-center justify-between px-2 pt-1.5 text-[11px] font-medium uppercase tracking-wide text-stone-400">
-      <Link href={href} className="hover:text-stone-700">
-        {children}
-      </Link>
-      {action}
+    <div>
+      <div className="flex items-center justify-between pt-1.5 text-[11px] font-medium uppercase tracking-wide text-stone-400">
+        <div className="flex min-w-0 items-center">
+          <Chevron open={open} onClick={toggle} label={String(title)} className="text-[10px]" />
+          <Link href={href} className="truncate hover:text-stone-700">
+            {title}
+          </Link>
+        </div>
+        {action}
+      </div>
+      {open && <div className="space-y-0.5">{children}</div>}
+    </div>
+  );
+}
+
+function ProductItem({
+  product: prod,
+  projects,
+  pipeline,
+  docs,
+}: {
+  product: { id: string; name: string; pipelineClosed: boolean };
+  projects: { id: string; name: string; key: string; sprintTracker: boolean }[];
+  pipeline?: { version: string; name: string; kind: string; percent: number };
+  docs: DocNode[];
+}) {
+  const [open, toggle] = usePanel(`product:${prod.id}`, true);
+  const pipelineHref = `/products/${prod.id}?tab=pipeline`;
+  return (
+    <div>
+      <div className="flex items-center">
+        <Chevron open={open} onClick={toggle} label={prod.name} />
+        <div className="min-w-0 flex-1">
+          <NavLink href={`/products/${prod.id}`}>{prod.name}</NavLink>
+        </div>
+      </div>
+      {open && (
+        <div className="ml-3 space-y-0.5 border-l border-stone-200 pl-1">
+          <SubPanel id={`product:${prod.id}:projects`} href={`/products/${prod.id}?tab=projects`} title="Projects">
+            {projects
+              .filter((p) => !p.sprintTracker)
+              .map((p) => (
+                <ProjectLink key={p.id} project={p} />
+              ))}
+          </SubPanel>
+          <SubPanel id={`product:${prod.id}:sprints`} href={`/products/${prod.id}?tab=sprints`} title="Sprints">
+            <NavLink href={`/products/${prod.id}?tab=sprints`}>🏃 Sprint planning</NavLink>
+            {projects
+              .filter((p) => p.sprintTracker)
+              .map((p) => (
+                <ProjectLink key={p.id} project={p} />
+              ))}
+          </SubPanel>
+          {!prod.pipelineClosed && (
+            <SubPanel
+              id={`product:${prod.id}:pipeline`}
+              href={pipelineHref}
+              title={!pipeline || pipeline.kind === "update" ? "Update pipeline" : "Launch Readiness Pipeline"}
+            >
+              <NavLink href={pipelineHref}>
+                {pipeline ? (
+                  <>
+                    🚀 {pipeline.version}
+                    {pipeline.name ? ` ${pipeline.name}` : ""}
+                    <span className="ml-1.5 text-xs text-stone-400">{pipeline.percent}%</span>
+                  </>
+                ) : (
+                  <span className="text-stone-400">🚀 Start the next update</span>
+                )}
+              </NavLink>
+            </SubPanel>
+          )}
+          <SubPanel
+            id={`product:${prod.id}:docs`}
+            href={`/products/${prod.id}?tab=docs`}
+            title="Docs"
+            action={
+              <form action={createProductDoc}>
+                <input type="hidden" name="productId" value={prod.id} />
+                <button className="px-1 text-sm font-normal text-stone-400 hover:text-stone-800" title={`New page in ${prod.name}`}>
+                  +
+                </button>
+              </form>
+            }
+          >
+            <ul>
+              {docs.map((n) => (
+                <DocItem key={n.id} node={n} depth={0} />
+              ))}
+            </ul>
+          </SubPanel>
+        </div>
+      )}
     </div>
   );
 }
@@ -213,57 +388,16 @@ export function Sidebar({
           <NavLink href="/search">Search</NavLink>
         </div>
 
-        <div>
-          <div className="flex items-center justify-between px-2 pb-1">
-            <Link href="/products" className="label mb-0 hover:text-stone-800">
-              Products
-            </Link>
-          </div>
+        <Section id="products" href="/products" title="Products">
           <div className="space-y-0.5">
             {products.map((prod) => (
-              <div key={prod.id}>
-                <NavLink href={`/products/${prod.id}`}>{prod.name}</NavLink>
-                <div className="ml-3 space-y-0.5 border-l border-stone-200 pl-1">
-                  <SubHead href={`/products/${prod.id}?tab=projects`}>Projects</SubHead>
-                  {projects
-                    .filter((p) => p.productId === prod.id && !p.sprintTracker)
-                    .map((p) => (
-                      <NavLink key={p.id} href={`/projects/${p.id}`}>
-                        <span className="mr-1.5 font-mono text-xs text-stone-400 group-aria-[current=page]:text-on-brand/75">{p.key}</span>
-                        {p.name}
-                      </NavLink>
-                    ))}
-                  <SubHead href={`/products/${prod.id}?tab=sprints`}>Sprints</SubHead>
-                  <NavLink href={`/products/${prod.id}?tab=sprints`}>🏃 Sprint planning</NavLink>
-                  {projects
-                    .filter((p) => p.productId === prod.id && p.sprintTracker)
-                    .map((p) => (
-                      <NavLink key={p.id} href={`/projects/${p.id}`}>
-                        <span className="mr-1.5 font-mono text-xs text-stone-400 group-aria-[current=page]:text-on-brand/75">{p.key}</span>
-                        {p.name}
-                      </NavLink>
-                    ))}
-                  {!prod.pipelineClosed && <PipelineLinks productId={prod.id} pipeline={pipelines.find((x) => x.productId === prod.id)} />}
-                  <SubHead
-                    href={`/products/${prod.id}?tab=docs`}
-                    action={
-                      <form action={createProductDoc}>
-                        <input type="hidden" name="productId" value={prod.id} />
-                        <button className="px-1 text-sm font-normal text-stone-400 hover:text-stone-800" title={`New page in ${prod.name}`}>
-                          +
-                        </button>
-                      </form>
-                    }
-                  >
-                    Docs
-                  </SubHead>
-                  <ul>
-                    {productDocRoots(prod.id).map((n) => (
-                      <DocItem key={n.id} node={n} depth={0} defaultOpen />
-                    ))}
-                  </ul>
-                </div>
-              </div>
+              <ProductItem
+                key={prod.id}
+                product={prod}
+                projects={projects.filter((p) => p.productId === prod.id)}
+                pipeline={pipelines.find((x) => x.productId === prod.id)}
+                docs={productDocRoots(prod.id)}
+              />
             ))}
             {products.length === 0 && (
               <Link href="/products" className="block px-2 py-1 text-sm text-stone-400 hover:text-stone-700">
@@ -271,20 +405,12 @@ export function Sidebar({
               </Link>
             )}
           </div>
-        </div>
+        </Section>
 
-        <div>
-          <div className="flex items-center justify-between px-2 pb-1">
-            <Link href="/projects" className="label mb-0 hover:text-stone-800">
-              {products.length ? "Other projects" : "Projects"}
-            </Link>
-          </div>
+        <Section id="projects" href="/projects" title={products.length ? "Other projects" : "Projects"}>
           <div className="space-y-0.5">
             {looseProjects.map((p) => (
-              <NavLink key={p.id} href={`/projects/${p.id}`}>
-                <span className="mr-1.5 font-mono text-xs text-stone-400 group-aria-[current=page]:text-on-brand/75">{p.key}</span>
-                {p.name}
-              </NavLink>
+              <ProjectLink key={p.id} project={p} />
             ))}
             {projects.length === 0 && (
               <Link href="/projects" className="block px-2 py-1 text-sm text-stone-400 hover:text-stone-700">
@@ -292,25 +418,26 @@ export function Sidebar({
               </Link>
             )}
           </div>
-        </div>
+        </Section>
 
-        <div>
-          <div className="flex items-center justify-between px-2 pb-1">
-            <Link href="/docs" className="label mb-0 hover:text-stone-800">
-              {products.length ? "Other docs" : "Docs"}
-            </Link>
+        <Section
+          id="docs"
+          href="/docs"
+          title={products.length ? "Other docs" : "Docs"}
+          action={
             <form action={createDoc}>
               <button className="px-1 text-stone-400 hover:text-stone-800" title="New page">
                 +
               </button>
             </form>
-          </div>
+          }
+        >
           <ul>
             {looseDocs.map((n) => (
               <DocItem key={n.id} node={n} depth={0} />
             ))}
           </ul>
-        </div>
+        </Section>
 
       </nav>
 
