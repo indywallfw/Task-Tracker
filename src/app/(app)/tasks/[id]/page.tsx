@@ -7,7 +7,7 @@ import { comments, db, docs, leads, projects, sprints, tasks, users } from "@/db
 import { requireUser } from "@/lib/auth";
 import { getActiveUsers } from "@/lib/data";
 import { PRIORITIES, STATUSES } from "@/lib/constants";
-import { addComment, deleteComment, deleteTask, updateTask } from "@/actions/tasks";
+import { addComment, deleteComment, deleteTask, setTaskWaiting, updateTask } from "@/actions/tasks";
 import { updateTaskProperty } from "@/actions/task-properties";
 import { setTaskRelease, setTaskStage } from "@/actions/releases";
 import { releaseOptions } from "@/components/pipeline-tab";
@@ -17,6 +17,7 @@ import { AutoSubmitInput, AutoSubmitSelect, SubmitOnBlurTextarea } from "@/compo
 import { Avatar } from "@/components/avatar";
 import { ConfirmButton } from "@/components/confirm-button";
 import { TaskDescription } from "@/components/task-description";
+import { waitingAge } from "@/components/waiting-chip";
 
 const creator = alias(users, "creator");
 
@@ -155,6 +156,35 @@ export default async function TaskPage({ params }: PageProps<"/tasks/[id]">) {
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </AutoSubmitSelect>
+          </form>
+        </Property>
+        <Property label="Waiting on">
+          {task.waitingOnId && task.status !== "done" && (
+            <p className="mb-1.5 rounded bg-amber-50 px-2 py-1 text-xs text-amber-800 ring-1 ring-amber-200">
+              Blocked on {people.find((p) => p.id === task.waitingOnId)?.name ?? "a former teammate"}
+              {task.waitingFor && <>: {task.waitingFor}</>}
+              {task.waitingSince && <span className="text-amber-600"> · {waitingAge(task.waitingSince)}</span>}
+            </p>
+          )}
+          <form action={setTaskWaiting} className="space-y-1.5">
+            <input type="hidden" name="taskId" value={task.id} />
+            <select className="input py-1.5" name="waitingOnId" defaultValue={task.waitingOnId ?? ""} aria-label="Waiting on">
+              <option value="">Nobody</option>
+              {people.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+            <div className="flex gap-1.5">
+              <input
+                className="input min-w-0 flex-1 py-1 text-sm"
+                name="waitingFor"
+                defaultValue={task.waitingFor}
+                placeholder="For what, e.g. API keys"
+                aria-label="Waiting for"
+                maxLength={200}
+              />
+              <button className="btn-secondary py-1 text-sm">Set</button>
+            </div>
           </form>
         </Property>
         <Property label="Priority">

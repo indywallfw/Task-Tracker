@@ -13,6 +13,7 @@ import { queryTasks, type TaskCard } from "./tasks-query";
 import { htmlToText, markdownToHtml } from "./text";
 import { importTickTick, type TickTickData } from "./ticktick-import";
 import { notifyComment } from "./task-notify";
+import { setWaiting } from "./waiting";
 
 /**
  * MCP server exposing the workspace to Claude. Every call runs as the user who
@@ -46,6 +47,9 @@ function taskSummary(t: TaskCard) {
     version: t.version,
     ...(t.stage && { stage: t.stage }),
     ...(t.aliases.length && { formerly: t.aliases }),
+    ...(t.waitingOnName && t.status !== "done" && {
+      waitingOn: { person: t.waitingOnName, for: t.waitingFor || undefined, since: t.waitingSince?.toISOString() },
+    }),
     // extra fields like Category and Effort (long notes shortened; get_task has them in full)
     fields: Object.fromEntries(
       Object.entries(t.properties ?? {}).map(([k, v]) => [k, v.length > 120 ? `${v.slice(0, 117)}…` : v]),
@@ -261,6 +265,7 @@ export function buildMcpServer(me: CurrentUser) {
         dueBefore: isoDate.optional().describe("Only tasks due on or before this date"),
         includeDone: z.boolean().optional(),
         version: z.string().optional().describe("Only tasks labelled with this version, e.g. 1.0.16"),
+        waitingOn: z.string().optional().describe("Only tasks blocked on this person ('me', an email or a name), or 'anyone' for every blocked task"),
         limit: z.number().int().min(1).max(200).optional(),
       },
       annotations: { readOnlyHint: true },
@@ -279,6 +284,14 @@ export function buildMcpServer(me: CurrentUser) {
           const id = await findPerson(a.assignee, me);
           if (!id) return fail(`No teammate matches "${a.assignee}". Use list_people.`);
           where.push(eq(tasks.assigneeId, id));
+        }
+      }
+      if (a.waitingOn) {
+        if (a.waitingOn === "anyone") where.push(sql`${tasks.waitingOnId} is not null`);
+        else {
+          const id = await findPerson(a.waitingOn, me);
+          if (!id) return fail(`No teammate matches "${a.waitingOn}". Use list_people.`);
+          where.push(eq(tasks.waitingOnId, id));
         }
       }
       if (a.status) where.push(eq(tasks.status, a.status as never));
@@ -394,7 +407,7 @@ export function buildMcpServer(me: CurrentUser) {
     {
       title: "Update task",
       description:
-        "Changes a task's fields. Only the fields you pass change. Pass assignee or dueDate as an empty string to clear it.",
+        "Changes a task's fields. Only the fields you pass change. Pass assignee, dueDate or waitingOn as an empty string to clear it.",
       inputSchema: {
         ref: z.string(),
         title: z.string().min(1).max(300).optional(),
@@ -411,6 +424,8 @@ export function buildMcpServer(me: CurrentUser) {
           .string()
           .optional()
           .describe("The product version this task ships in, e.g. \"1.0.16\" (created if new). An empty string clears it. list_versions shows a product's versions."),
+        waitingOn: z.string().optional().describe("The teammate this task is blocked on ('me', an email or a name); they're notified. An empty string clears it."),
+        waitingFor: z.string().max(200).optional().describe("What it's waiting for, e.g. \"API keys\" (with waitingOn)"),
       },
       annotations: { idempotentHint: true },
     },
@@ -447,7 +462,17 @@ export function buildMcpServer(me: CurrentUser) {
         if ("error" in checked) return fail(checked.error!);
         patch.properties = checked.values;
       }
+      let waitingOnId: string | null | undefined;
+      if (a.waitingOn !== undefined) {
+        waitingOnId = a.waitingOn === "" ? null : await findPerson(a.waitingOn, me);
+        if (a.waitingOn !== "" && !waitingOnId) return fail(`No teammate matches "${a.waitingOn}". Use list_people.`);
+      }
       await patchTask(id, patch, me.id);
+      if (waitingOnId !== undefined) await setWaiting(id, waitingOnId, a.waitingFor ?? "", me.id);
+      else if (a.waitingFor !== undefined) {
+        const [cur] = await db.select({ w: tasks.waitingOnId }).from(tasks).where(eq(tasks.id, id));
+        if (cur?.w) await setWaiting(id, cur.w, a.waitingFor, me.id);
+      }
       const [t] = await queryTasks([eq(tasks.id, id)]);
       return json(taskSummary(t));
     },

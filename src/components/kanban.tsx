@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { moveTask } from "@/actions/tasks";
 import type { TaskCard } from "@/lib/tasks-query";
+import { WaitingChip } from "./waiting-chip";
 import { PRIORITIES } from "@/lib/constants";
 import { positionBetween } from "@/lib/position";
 import { Avatar } from "./avatar";
@@ -150,6 +151,7 @@ export function Kanban({
                       </span>
                     )}
                     <DueDate date={t.dueDate} done={t.status === "done"} />
+                    {t.status !== "done" && <WaitingChip name={t.waitingOnName} reason={t.waitingFor} since={t.waitingSince} />}
                     <span className="ml-auto">
                       <Avatar name={t.assigneeName} />
                     </span>

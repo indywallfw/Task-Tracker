@@ -21,9 +21,14 @@ export type TaskCard = {
   version: string | null;
   stage: string;
   aliases: string[];
+  waitingOnId: string | null;
+  waitingOnName: string | null;
+  waitingFor: string;
+  waitingSince: Date | null;
 };
 
 const assignee = alias(users, "assignee");
+const waitingOn = alias(users, "waiting_on");
 
 export async function queryTasks(where: SQL[]): Promise<TaskCard[]> {
   return db
@@ -45,11 +50,16 @@ export async function queryTasks(where: SQL[]): Promise<TaskCard[]> {
       version: releases.version,
       stage: tasks.stage,
       aliases: tasks.aliases,
+      waitingOnId: tasks.waitingOnId,
+      waitingOnName: waitingOn.name,
+      waitingFor: tasks.waitingFor,
+      waitingSince: tasks.waitingSince,
     })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
     .leftJoin(assignee, eq(assignee.id, tasks.assigneeId))
     .leftJoin(releases, eq(releases.id, tasks.releaseId))
+    .leftJoin(waitingOn, eq(waitingOn.id, tasks.waitingOnId))
     .where(and(...where))
     .orderBy(asc(tasks.position), asc(tasks.createdAt));
 }

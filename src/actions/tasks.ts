@@ -9,6 +9,7 @@ import { eq, sql } from "drizzle-orm";
 import { comments, db, projects, tasks } from "@/db";
 import type { Priority, TaskStatus } from "@/db/schema";
 import { insertTask } from "@/lib/task-service";
+import { setWaiting } from "@/lib/waiting";
 import { requireAdmin, requireUser } from "@/lib/auth";
 import { PRIORITIES, STATUSES } from "@/lib/constants";
 import type { FormState } from "./auth";
@@ -210,6 +211,17 @@ export async function moveTask(id: string, status: string, position: number, gro
   revalidatePath("/todos", "layout");
   if (t) revalidatePath(`/projects/${t.projectId}`);
   revalidatePath("/");
+}
+
+/** "Waiting on @person" from the task page; an empty person clears it. */
+export async function setTaskWaiting(formData: FormData) {
+  const user = await requireUser();
+  const id = z.string().uuid().parse(formData.get("taskId"));
+  const raw = String(formData.get("waitingOnId") ?? "");
+  const personId = raw ? z.string().uuid().parse(raw) : null;
+  await setWaiting(id, personId, String(formData.get("waitingFor") ?? ""), user.id);
+  revalidatePath(`/tasks/${id}`);
+  revalidatePath("/", "layout");
 }
 
 export async function deleteTask(formData: FormData) {

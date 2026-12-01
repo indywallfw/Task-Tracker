@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { TaskCard } from "@/lib/tasks-query";
 import { PRIORITIES, STATUSES } from "@/lib/constants";
 import { Avatar } from "./avatar";
+import { WaitingChip } from "./waiting-chip";
 import { DueDate, PriorityText, StatusPill } from "./task-bits";
 
 /** Sort keys: built-in columns, or "f:<field>" for a project field. A leading "-" sorts descending. */
@@ -122,6 +123,11 @@ export function TaskTable({
                 >
                   {t.title}
                 </Link>
+                {t.status !== "done" && t.waitingOnName && (
+                  <span className="ml-2 align-middle">
+                    <WaitingChip name={t.waitingOnName} reason={t.waitingFor} since={t.waitingSince} />
+                  </span>
+                )}
               </td>
               <td className="whitespace-nowrap px-3 py-2">
                 <StatusPill status={t.status} />

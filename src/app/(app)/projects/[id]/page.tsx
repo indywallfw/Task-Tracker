@@ -13,6 +13,7 @@ import { setProjectProduct, setProjectSprintTracker, setProjectStatus, updatePro
 import { Avatar } from "@/components/avatar";
 import { DueDate, PriorityText, StatusPill } from "@/components/task-bits";
 import type { TaskCard } from "@/lib/tasks-query";
+import { WaitingChip } from "@/components/waiting-chip";
 import { AutoSubmitSelect, SubmitOnBlurTextarea } from "@/components/auto-submit";
 import { setProjectArchived, updateProject } from "@/actions/tasks";
 import { PageHeader } from "@/components/page-header";
@@ -402,6 +403,7 @@ function PersonTasks({ name, tasks: list }: { name: string; tasks: TaskCard[] })
               </span>
               <span className="min-w-0 flex-1 truncate">{t.title}</span>
               <span className="flex shrink-0 items-center gap-2">
+                <WaitingChip name={t.waitingOnName} reason={t.waitingFor} since={t.waitingSince} />
                 <span className="hidden sm:inline">
                   <StatusPill status={t.status} />
                 </span>

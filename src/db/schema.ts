@@ -289,6 +289,10 @@ export const tasks = pgTable(
     releaseId: uuid("release_id").references(() => releases.id, { onDelete: "set null" }),
     // the release stage (gate) it belongs to
     stage: text("stage").notNull().default(""),
+    // the teammate this task is blocked on, what for, and since when ("Waiting on @person")
+    waitingOnId: uuid("waiting_on_id").references(() => users.id, { onDelete: "set null" }),
+    waitingFor: text("waiting_for").notNull().default(""),
+    waitingSince: timestamp("waiting_since", { withTimezone: true }),
     // earlier references (e.g. IW-6 before the task moved to another project)
     aliases: text("aliases").array().notNull().default(sql`'{}'::text[]`),
     linkedDocId: uuid("linked_doc_id").references(() => docs.id, { onDelete: "set null" }),
@@ -305,6 +309,7 @@ export const tasks = pgTable(
     index("tasks_lead_idx").on(t.leadId),
     index("tasks_sprint_idx").on(t.sprintId),
     index("tasks_release_idx").on(t.releaseId),
+    index("tasks_waiting_on_idx").on(t.waitingOnId),
   ],
 );
 
