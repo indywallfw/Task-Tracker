@@ -548,3 +548,16 @@ export type TodoList = typeof todoLists.$inferSelect;
 export type CalendarEvent = typeof events.$inferSelect;
 export type Priority = (typeof priorityEnum.enumValues)[number];
 
+
+/** Commits the GitHub webhook has linked to a task, kept even if the comment is deleted so it never re-posts. */
+export const githubCommits = pgTable(
+  "github_commits",
+  {
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    sha: text("sha").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.sha] })],
+);

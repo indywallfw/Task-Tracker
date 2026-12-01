@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { comments, db, projects, tasks } from "@/db";
+import { comments, db, githubCommits, projects, tasks } from "@/db";
 import { patchTask } from "@/lib/task-service";
 
 /**
@@ -56,13 +56,14 @@ export async function POST(request: Request) {
     for (const c of payload.commits ?? []) {
       const first = String(c.message ?? "").split("\n")[0];
       for (const t of await findTasks(c.message)) {
-        // the same commit arrives again when it's pushed or merged into another branch
-        const [seen] = await db
-          .select({ id: comments.id })
-          .from(comments)
-          .where(and(eq(comments.taskId, t.id), sql`${comments.body} like ${`GitHub: commit ${String(c.id).slice(0, 7)} %`}`))
-          .limit(1);
-        if (seen) continue;
+        // the same commit arrives again when it's pushed or merged into another branch; it's
+        // remembered per task (even if its comment is deleted) and only ever posted once
+        const fresh = await db
+          .insert(githubCommits)
+          .values({ taskId: t.id, sha: String(c.id).slice(0, 7) })
+          .onConflictDoNothing()
+          .returning({ sha: githubCommits.sha });
+        if (!fresh.length) continue;
         await note(t.id, `GitHub: commit ${String(c.id).slice(0, 7)} in ${repo}: ${first}\n${c.url}`);
         touched++;
       }
