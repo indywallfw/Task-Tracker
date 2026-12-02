@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import { addTodo } from "@/actions/todos";
 import { parseQuickAdd } from "@/lib/todo-parse";
@@ -18,6 +19,7 @@ export function TodoQuickAdd({
   defaultDate,
   placeholder = "Add a to-do… try “Pay rent every month p1” or “Call Sam tomorrow 5pm #Work”",
   compact,
+  confirm,
 }: {
   today: string;
   listNames: string[];
@@ -26,18 +28,32 @@ export function TodoQuickAdd({
   defaultDate?: string;
   placeholder?: string;
   compact?: boolean;
+  /** say where the new to-do went, for pages that don't list to-dos themselves */
+  confirm?: boolean;
 }) {
   const [state, action, pending] = useActionState(addTodo, undefined);
   const [text, setText] = useState("");
   const ref = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const [added, setAdded] = useState<{ title: string; when: string } | null>(null);
+  const lastText = useRef("");
   useEffect(() => {
     if (state?.ok) {
+      if (confirm) {
+        const q = parseQuickAdd(lastText.current, today, listNames);
+        const d = q.dueDate ?? defaultDate ?? null;
+        setAdded({ title: q.title, when: d ? relativeDay(d, today) : "Inbox" }); // eslint-disable-line react-hooks/set-state-in-effect -- shows where the saved to-do went
+      }
       ref.current?.reset();
       setText(""); // eslint-disable-line react-hooks/set-state-in-effect -- clears the preview after a successful save
       input.current?.focus();
     }
-  }, [state]);
+  }, [state]); // eslint-disable-line react-hooks/exhaustive-deps -- runs once per save
+  useEffect(() => {
+    if (!added) return;
+    const t = setTimeout(() => setAdded(null), 4000);
+    return () => clearTimeout(t);
+  }, [added]);
 
   const p = useMemo(() => parseQuickAdd(text, today, listNames), [text, today, listNames]);
   const chips: string[] = [];
@@ -49,7 +65,7 @@ export function TodoQuickAdd({
   for (const l of p.labels) chips.push(`@${l}`);
 
   return (
-    <form ref={ref} action={action} className={compact ? "mt-1" : "card mb-4 p-2"}>
+    <form ref={ref} action={action} onSubmit={() => (lastText.current = text)} className={compact ? "mt-1" : "card mb-4 p-2"}>
       {listId && <input type="hidden" name="listId" value={listId} />}
       {parentId && <input type="hidden" name="parentId" value={parentId} />}
       {defaultDate && <input type="hidden" name="defaultDate" value={defaultDate} />}
@@ -83,6 +99,15 @@ export function TodoQuickAdd({
           ))}
           {p.title && <span className="px-1 text-xs text-stone-400">→ “{p.title}”</span>}
         </div>
+      )}
+      {added && !text.trim() && (
+        <p className="mt-1 pl-7 text-xs text-emerald-700" role="status">
+          ✓ Added “{added.title}” to {added.when === "Inbox" ? "your Inbox" : added.when}
+          {" · "}
+          <Link href="/todos/today" className="underline">
+            To-dos
+          </Link>
+        </p>
       )}
       {state?.error && <p className="mt-1 pl-7 text-sm text-red-700">{state.error}</p>}
     </form>

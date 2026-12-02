@@ -102,7 +102,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
           </div>
         </header>
         <div className="mb-5 hidden md:block">
-          <TodoQuickAdd today={today} listNames={listNames} placeholder="Add a to-do… “Call Sam tomorrow 5pm #Work”" />
+          <TodoQuickAdd today={today} listNames={listNames} defaultDate={today} confirm placeholder="Add a to-do… “Call Sam tomorrow 5pm #Work”" />
         </div>
 
         {lastWeek && <WeekCard week={lastWeek} />}
@@ -144,7 +144,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
 
       {/* phones: quick add pinned above the home indicator, leaving room for the Docs button */}
       <div className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-200 bg-[var(--background)] px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pr-28 md:hidden">
-        <TodoQuickAdd today={today} listNames={listNames} placeholder="Add a to-do…" compact />
+        <TodoQuickAdd today={today} listNames={listNames} defaultDate={today} confirm placeholder="Add a to-do for today…" compact />
       </div>
     </div>
   );
