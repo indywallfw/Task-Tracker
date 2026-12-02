@@ -15,12 +15,14 @@ import {
   getPulse,
   getToday,
   getWaitingOnMe,
+  getWeekAhead,
   getWrapUp,
   recordVisit,
   weekStart,
   type NeedsItem,
   type NextItem,
   type PulseItem,
+  type WeekItem,
 } from "@/lib/my-work";
 import { carryOverToTomorrow, dismissWeekCard, nextUpAction } from "@/actions/home";
 import { TaskList } from "@/components/task-list";
@@ -50,7 +52,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const visit = await recordVisit(user.id);
   const mine = await queryTasks([eq(tasks.assigneeId, user.id), ne(tasks.status, "done")]);
   const showWeek = dow >= 1 && dow <= 3 && visit.weekDismissed !== monday;
-  const [pulse, waiting, next, day, wrap, needs, lists, lastWeek] = await Promise.all([
+  const [pulse, waiting, next, day, wrap, needs, lists, lastWeek, week] = await Promise.all([
     getPulse(user.id, today),
     getWaitingOnMe(user.id),
     getNextUp(user.id, mine, today),
@@ -59,6 +61,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
     getNeedsYou(user.id, visit.since, today),
     getTodoLists(user.id),
     showWeek ? getLastWeek(user.id, monday) : Promise.resolve(null),
+    getWeekAhead(user.id, mine, today),
   ]);
 
   const hm = `${String(hour).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
@@ -119,7 +122,10 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
                 <Unblock items={waiting} />
               </div>
             )}
-            <div className="order-4 md:order-none">
+            <div className="hidden md:block">
+              <WeekAhead week={week} today={today} />
+            </div>
+            <div className="order-5 md:order-none">
               <NeedsYou items={needs} />
             </div>
           </div>
@@ -457,6 +463,81 @@ function NextUp({ items, gap }: { items: NextItem[]; gap: ReturnType<typeof free
         <p className="card p-3 text-sm text-stone-500">You&apos;re all caught up. Pick something from the backlog or take a breather.</p>
       )}
     </section>
+  );
+}
+
+const DAY = (iso: string, opts: Intl.DateTimeFormatOptions) => fromISO(iso).toLocaleDateString(undefined, opts);
+
+/** Week ahead: what's not started and what's in progress that's due by Sunday, with a count per day. */
+function WeekAhead({ week, today }: { week: Awaited<ReturnType<typeof getWeekAhead>>; today: string }) {
+  const notStarted = week.items.filter((i) => !i.started);
+  const inProgress = week.items.filter((i) => i.started);
+  const max = Math.max(1, ...week.days.map((d) => d.n));
+  return (
+    <section>
+      <SectionTitle aside={`through ${DAY(week.end, { weekday: "short", day: "numeric", month: "short" })}`}>Week ahead</SectionTitle>
+      <div className="card p-3">
+        <p className="text-sm text-stone-700">
+          {week.items.length === 0 ? (
+            "Nothing else due this week."
+          ) : (
+            <>
+              <span className="font-medium text-stone-900">{week.items.length} due</span> · {notStarted.length} not started · {inProgress.length} in progress
+            </>
+          )}
+        </p>
+        <div className="mt-2.5 flex items-end gap-1" aria-hidden>
+          {week.days.map((d) => (
+            <div key={d.iso} className="flex flex-1 flex-col items-center gap-1">
+              <div className="flex h-8 w-full items-end justify-center">
+                <div
+                  className={`w-full max-w-6 rounded-sm ${d.n ? (d.iso === today ? "bg-amber-400" : "bg-sky-400") : "bg-stone-100"}`}
+                  style={{ height: d.n ? `${Math.max(20, (d.n / max) * 100)}%` : "3px" }}
+                  title={`${d.n} due`}
+                />
+              </div>
+              <span className={`text-[10px] ${d.iso === today ? "font-medium text-stone-800" : "text-stone-500"}`}>
+                {d.iso === today ? "Today" : DAY(d.iso, { weekday: "narrow" })}
+              </span>
+            </div>
+          ))}
+        </div>
+        {inProgress.length > 0 && <WeekList title="In progress" items={inProgress} today={today} />}
+        {notStarted.length > 0 && <WeekList title="Not started" items={notStarted} today={today} />}
+        {week.undated > 0 && (
+          <p className="mt-2 border-t border-stone-100 pt-2 text-xs text-stone-500">
+            + {week.undated} not started with no due date
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function WeekList({ title, items, today }: { title: string; items: WeekItem[]; today: string }) {
+  return (
+    <div className="mt-3 border-t border-stone-100 pt-2">
+      <p className="text-[11px] uppercase tracking-wide text-stone-400">
+        {title} · {items.length}
+      </p>
+      <ul>
+        {items.slice(0, 5).map((i) => {
+          const late = i.due! < today;
+          return (
+            <li key={`${i.kind}${i.id}`}>
+              <Link href={i.href} className="flex items-baseline gap-1.5 py-1 text-sm text-stone-700 hover:underline">
+                {i.ref ? <span className="shrink-0 font-mono text-xs text-stone-400">{i.ref}</span> : <span className="shrink-0 text-xs text-stone-400">to-do</span>}
+                <span className="min-w-0 flex-1 truncate">{i.title}</span>
+                <span className={`shrink-0 text-xs ${late ? "text-red-600" : "text-stone-500"}`}>
+                  {late ? "overdue" : i.due === today ? "today" : DAY(i.due!, { weekday: "short" })}
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      {items.length > 5 && <p className="text-xs text-stone-500">and {items.length - 5} more</p>}
+    </div>
   );
 }
 

@@ -287,6 +287,45 @@ export async function getNeedsYou(userId: string, since: Date, today: string): P
   return items;
 }
 
+export type WeekItem = { kind: "task" | "todo"; id: string; title: string; ref?: string; href: string; due: string | null; started: boolean };
+
+/**
+ * The rest of this week (through Sunday; from Saturday on, through next Sunday): work not started
+ * yet and work in progress that's due by then, overdue included, plus to-dos due after today.
+ * Not-started tasks with no date are only counted.
+ */
+export async function getWeekAhead(userId: string, mine: TaskCard[], today: string) {
+  const dow = fromISO(today).getDay();
+  const end = addDays(weekStart(today), dow === 6 || dow === 0 ? 13 : 6);
+  const items: WeekItem[] = [];
+  let undated = 0;
+  for (const t of mine) {
+    const started = t.status === "in_progress" || t.status === "in_review";
+    if (!t.dueDate) {
+      if (!started) undated++;
+      continue;
+    }
+    if (t.dueDate > end) continue;
+    items.push({ kind: "task", id: t.id, title: t.title, ref: `${t.projectKey}-${t.number}`, href: `/tasks/${t.id}`, due: t.dueDate, started });
+  }
+  const weekTodos = await db
+    .select({ id: todos.id, title: todos.title, dueDate: todos.dueDate, listId: todos.listId })
+    .from(todos)
+    .where(and(eq(todos.userId, userId), isNull(todos.completedAt), isNull(todos.parentId), isNull(todos.taskId), gte(todos.dueDate, addDays(today, 1)), lte(todos.dueDate, end)));
+  for (const t of weekTodos) {
+    items.push({ kind: "todo", id: t.id, title: t.title, href: t.listId ? `/todos/list/${t.listId}` : "/todos/upcoming", due: t.dueDate, started: false });
+  }
+  items.sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
+  // a count per day from today to the end, overdue folded into today
+  const days: { iso: string; n: number }[] = [];
+  for (let d = today; d <= end; d = addDays(d, 1)) days.push({ iso: d, n: 0 });
+  for (const i of items) {
+    const day = days.find((d) => d.iso === (i.due! < today ? today : i.due));
+    if (day) day.n++;
+  }
+  return { end, items, undated, days };
+}
+
 /** Last week, for the Monday card: what the team finished and shipped. */
 export async function getLastWeek(userId: string, monday: string) {
   const from = new Date(`${addDays(monday, -7)}T00:00:00`);
