@@ -36,7 +36,7 @@ export const metadata = { title: "My work" };
  * My work: from the big picture down to right now.
  * Pulse (pinned) → greeting and your day in a line → who's waiting on you → today → next up
  * → what changed since your last visit. Quick add is pinned to the bottom on phones.
- * On desktop: today and next up on the left, unblock and needs you on the right.
+ * On desktop: today and next up on the left; unblock, needs you and the week ahead on the right.
  */
 export default async function HomePage({ searchParams }: PageProps<"/">) {
   const user = await requireUser();
@@ -122,11 +122,11 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
                 <Unblock items={waiting} />
               </div>
             )}
-            <div className="hidden md:block">
-              <WeekAhead week={week} today={today} />
-            </div>
             <div className="order-5 md:order-none">
               <NeedsYou items={needs} />
+            </div>
+            <div className="hidden md:block">
+              <WeekAhead week={week} today={today} />
             </div>
           </div>
         </div>
