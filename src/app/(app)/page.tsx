@@ -29,9 +29,6 @@ import { TaskList } from "@/components/task-list";
 import { TodoQuickAdd } from "@/components/todo-quick-add";
 import { waitingAge } from "@/components/waiting-chip";
 import type { CalItem } from "@/lib/calendar";
-import { getChatDigest, type ChatDigestItem } from "@/lib/chat";
-import { Avatar } from "@/components/avatar";
-import { LocalTime } from "@/components/chat/local-time";
 
 export const metadata = { title: "My work" };
 
@@ -55,7 +52,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const visit = await recordVisit(user.id);
   const mine = await queryTasks([eq(tasks.assigneeId, user.id), ne(tasks.status, "done")]);
   const showWeek = dow >= 1 && dow <= 3 && visit.weekDismissed !== monday;
-  const [pulse, waiting, next, day, wrap, needs, lists, lastWeek, week, chat] = await Promise.all([
+  const [pulse, waiting, next, day, wrap, needs, lists, lastWeek, week] = await Promise.all([
     getPulse(user.id, today),
     getWaitingOnMe(user.id),
     getNextUp(user.id, mine, today),
@@ -65,7 +62,6 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
     getTodoLists(user.id),
     showWeek ? getLastWeek(user.id, monday) : Promise.resolve(null),
     getWeekAhead(user.id, mine, today),
-    getChatDigest(user),
   ]);
 
   const hm = `${String(hour).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
@@ -131,9 +127,6 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
             </div>
             <div className="order-5 md:order-none">
               <NeedsYou items={needs} />
-            </div>
-            <div className="hidden md:block">
-              <ChatCard chat={chat} />
             </div>
           </div>
         </div>
@@ -577,53 +570,6 @@ function NeedsYou({ items }: { items: NeedsItem[] }) {
           </ul>
         )}
       </details>
-    </section>
-  );
-}
-
-function ChatCard({ chat }: { chat: { total: number; channelCount: number; items: ChatDigestItem[] } }) {
-  const mentions = chat.items.filter((i) => i.mentionsMe).length;
-  return (
-    <section className="card p-3">
-      <div className="flex items-baseline gap-2">
-        <h2 className="text-sm font-medium text-stone-700">Chat</h2>
-        <span className="text-xs text-stone-500">
-          {chat.total
-            ? `${chat.total >= 200 ? "200+" : chat.total} unread${chat.channelCount > 1 ? ` in ${chat.channelCount} channels` : ""}${mentions ? ` · ${mentions} for you` : ""}`
-            : "All caught up"}
-        </span>
-        <Link href="/chat" className="ml-auto text-xs text-brand hover:underline">
-          Open chat →
-        </Link>
-      </div>
-      {chat.items.length > 0 && (
-        <ul className="mt-2 divide-y divide-stone-100 border-t border-stone-100">
-          {chat.items.map((m) => (
-            <li key={m.id}>
-              <Link
-                href={m.parentId ? `/chat/${m.channelId}?thread=${m.parentId}#m-${m.id}` : `/chat/${m.channelId}#m-${m.id}`}
-                className={`-mx-1 flex gap-2.5 rounded px-1 py-2 text-sm hover:bg-stone-50`}
-              >
-                <Avatar name={m.authorName ?? "?"} />
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-baseline gap-1.5 text-xs text-stone-500">
-                    <span className="font-medium text-stone-800">{m.authorName ?? "Someone"}</span>
-                    {m.mentionsMe && <span className="rounded bg-amber-100 px-1 text-[10px] font-medium text-amber-800">@you</span>}
-                    <span className="truncate">
-                      #{m.channelName}
-                      {m.parentId ? " · thread" : ""}
-                    </span>
-                    <span className="ml-auto shrink-0">
-                      <LocalTime at={m.createdAt} as="time" />
-                    </span>
-                  </span>
-                  <span className="block truncate text-stone-700">{m.body.replace(/\s+/g, " ")}</span>
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
     </section>
   );
 }
