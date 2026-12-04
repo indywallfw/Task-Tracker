@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { getChannel, getChannelMessages, getPeople, getThread, markRead, taskRefs, type ChatMessage, type TaskRef } from "@/lib/chat";
+import { canSee, dmOther, getChannel, getChannelMessages, getPeople, getThread, markRead, taskRefs, type ChatMessage, type TaskRef } from "@/lib/chat";
 import { Avatar } from "@/components/avatar";
 import { Composer } from "@/components/chat/composer";
 import { MessageBody } from "@/components/chat/message-body";
@@ -10,19 +10,24 @@ import { OwnMessageTools } from "@/components/chat/message-tools";
 import { LocalTime } from "@/components/chat/local-time";
 
 export async function generateMetadata({ params }: PageProps<"/chat/[id]">) {
+  const user = await requireUser();
   const { id } = await params;
   const c = /^[0-9a-f-]{36}$/.test(id) ? await getChannel(id) : null;
+  if (c?.kind === "dm") return { title: (await dmOther(c.id, user.id))?.name ?? "Chat" };
   return { title: c ? `#${c.name}` : "Chat" };
 }
 
-/** One channel: its messages, and the open thread beside them (over them on phones). */
+/** One channel or direct message: its messages, and the open thread beside them (over them on phones). */
 export default async function ChannelPage({ params, searchParams }: PageProps<"/chat/[id]">) {
   const user = await requireUser();
   const { id } = await params;
   const sp = await searchParams;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const channel = await getChannel(id);
-  if (!channel || channel.archived) notFound();
+  if (!channel || channel.archived || !(await canSee(user.id, channel))) notFound();
+  const other = channel.kind === "dm" ? await dmOther(id, user.id) : null;
+  const title = other ? other.name : `# ${channel.name}`;
+  const where = other ? other.name : `#${channel.name}`;
   const threadId = typeof sp.thread === "string" && /^[0-9a-f-]{36}$/.test(sp.thread) ? sp.thread : null;
 
   const [list, thread, people] = await Promise.all([getChannelMessages(id), threadId ? getThread(threadId) : Promise.resolve([]), getPeople(), markRead(user.id, id)]);
@@ -37,20 +42,27 @@ export default async function ChannelPage({ params, searchParams }: PageProps<"/
           <Link href="/chat" className="-ml-1 flex h-9 w-9 items-center justify-center rounded-md text-2xl text-stone-600 hover:bg-stone-200/50 md:hidden" aria-label="All channels">
             ‹
           </Link>
+          {other && <Avatar name={other.name} size="md" />}
           <div className="min-w-0">
-            <h1 className="truncate font-semibold"># {channel.name}</h1>
-            {channel.topic && <p className="truncate text-xs text-stone-500">{channel.topic}</p>}
+            <h1 className="truncate font-semibold">{title}</h1>
+            {other ? (
+              <p className="truncate text-xs text-stone-500">Direct message</p>
+            ) : (
+              channel.topic && <p className="truncate text-xs text-stone-500">{channel.topic}</p>
+            )}
           </div>
         </header>
         <MessageScroller lastId={list.at(-1)?.id ?? null} className="min-h-0 flex-1 overflow-y-auto px-3 py-3 md:px-5">
           {list.length === 0 ? (
-            <p className="py-10 text-center text-sm text-stone-500">No messages yet. Say hello, or mention a task like IWQA-31.</p>
+            <p className="py-10 text-center text-sm text-stone-500">
+              {other ? `This is the start of your conversation with ${other.name.split(" ")[0]}. Only the two of you can see it.` : "No messages yet. Say hello, or mention a task like IWQA-31."}
+            </p>
           ) : (
             <MessageList items={list} refs={refs} me={user} channelId={id} activeThread={threadId} />
           )}
         </MessageScroller>
         <div className="border-t border-stone-200 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:px-5 md:pb-3">
-          <Composer channelId={id} people={people} placeholder={`Message #${channel.name}`} />
+          <Composer channelId={id} people={people} placeholder={`Message ${where}`} />
         </div>
       </div>
 
@@ -62,7 +74,7 @@ export default async function ChannelPage({ params, searchParams }: PageProps<"/
             </Link>
             <div className="min-w-0 flex-1">
               <h2 className="font-semibold">Thread</h2>
-              <p className="truncate text-xs text-stone-500"># {channel.name}</p>
+              <p className="truncate text-xs text-stone-500">{where}</p>
             </div>
             <Link href={`/chat/${id}`} className="hidden rounded-md px-2 py-1 text-stone-500 hover:bg-stone-200/50 lg:block" aria-label="Close thread">
               ✕

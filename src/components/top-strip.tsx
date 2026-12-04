@@ -42,7 +42,7 @@ export function TopStrip({ pulse, chat }: { pulse: Pulse; chat: Chat }) {
 function ChatButton({ chat }: { chat: Chat }) {
   const href = chat.unread && chat.channelId ? `/chat/${chat.channelId}` : "/chat";
   const label = chat.unread
-    ? `Chat: ${chat.unread} unread${chat.mentions ? `, ${chat.mentions} mentioning you` : ""}`
+    ? `Chat: ${chat.unread} unread${chat.mentions ? `, ${chat.mentions} for you` : ""}`
     : "Chat";
   return (
     <Link href={href} aria-label={label} title={label} className="flex shrink-0 items-center gap-1 text-xs font-medium">

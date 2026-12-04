@@ -6,7 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { channels, db, messages } from "@/db";
 import { requireUser } from "@/lib/auth";
-import { channelSlug, getPeople, markRead, mentionedIds, threadPeople } from "@/lib/chat";
+import { canSee, channelSlug, dmOther, getPeople, markRead, mentionedIds, threadPeople } from "@/lib/chat";
 import { notifyUsers } from "@/lib/push";
 
 type State = { ok?: string; error?: string } | undefined;
@@ -22,8 +22,8 @@ export async function postMessage(_: State, formData: FormData): Promise<State> 
   const parsed = postSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { channelId, parentId, body } = parsed.data;
-  const [ch] = await db.select({ name: channels.name, archived: channels.archived }).from(channels).where(eq(channels.id, channelId));
-  if (!ch || ch.archived) return { error: "That channel is gone." };
+  const [ch] = await db.select({ id: channels.id, name: channels.name, archived: channels.archived, kind: channels.kind }).from(channels).where(eq(channels.id, channelId));
+  if (!ch || ch.archived || !(await canSee(user.id, ch))) return { error: "That conversation is gone." };
   let rootId: string | undefined;
   if (parentId) {
     // replies always hang off the top-level message
@@ -34,13 +34,26 @@ export async function postMessage(_: State, formData: FormData): Promise<State> 
   const [m] = await db.insert(messages).values({ channelId, parentId: rootId ?? null, authorId: user.id, body }).returning({ id: messages.id });
   await markRead(user.id, channelId);
 
+  const preview = body.replace(/\s+/g, " ").slice(0, 140);
+  const first = user.name.split(" ")[0];
+
+  // a direct message always tells the other person
+  if (ch.kind === "dm") {
+    const other = await dmOther(channelId, user.id);
+    if (other) {
+      const url = rootId ? `/chat/${channelId}?thread=${rootId}` : `/chat/${channelId}#m-${m.id}`;
+      await notifyUsers([other.id], "comments", { title: user.name, body: preview, url, tag: `dm-${channelId}` });
+    }
+    revalidatePath(`/chat/${channelId}`);
+    revalidatePath("/chat", "layout");
+    return { ok: "Sent." };
+  }
+
   // push: people @mentioned, and for a reply everyone already in the thread
   const people = await getPeople();
   const mentioned = new Set(mentionedIds(body, people, user.id));
   const inThread = rootId ? (await threadPeople(rootId)).filter((id) => id !== user.id && !mentioned.has(id)) : [];
-  const preview = body.replace(/\s+/g, " ").slice(0, 140);
   const url = rootId ? `/chat/${channelId}?thread=${rootId}` : `/chat/${channelId}#m-${m.id}`;
-  const first = user.name.split(" ")[0];
   if (mentioned.size) {
     await notifyUsers([...mentioned], "comments", { title: `${first} mentioned you in #${ch.name}`, body: preview, url, tag: `chat-${m.id}` });
   }
@@ -91,7 +104,10 @@ export async function updateChannel(formData: FormData) {
   const id = z.uuid().parse(formData.get("id"));
   const topic = String(formData.get("topic") ?? "").trim().slice(0, 200);
   const archive = formData.get("archive") === "1";
-  await db.update(channels).set(archive ? { archived: true } : { topic }).where(eq(channels.id, id));
+  await db
+    .update(channels)
+    .set(archive ? { archived: true } : { topic })
+    .where(and(eq(channels.id, id), eq(channels.kind, "channel")));
   revalidatePath("/chat", "layout");
   if (archive) redirect("/chat");
 }

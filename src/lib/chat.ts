@@ -1,10 +1,11 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { channelReads, channels, db, messages, projects, tasks, users } from "@/db";
+import { channelMembers, channelReads, channels, db, messages, projects, tasks, users } from "@/db";
 
 /**
- * Team chat: open channels with threads. Everyone sees every channel (a small team);
+ * Team chat: open channels with threads, and 1:1 direct messages (a channel of kind "dm"
+ * whose two members are in channel_members). Everyone sees every channel (a small team);
  * new messages arrive by the page re-checking every few seconds.
  */
 
@@ -26,20 +27,92 @@ export async function getChannels(userId: string): Promise<ChannelRow[]> {
     })
     .from(channels)
     .leftJoin(channelReads, and(eq(channelReads.channelId, channels.id), eq(channelReads.userId, userId)))
-    .where(eq(channels.archived, false))
+    .where(and(eq(channels.archived, false), eq(channels.kind, "channel")))
     .orderBy(asc(channels.name));
   return rows;
 }
 
-/** Total unread across channels, for the sidebar. */
-export async function unreadTotal(userId: string) {
-  const [r] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(messages)
-    .innerJoin(channels, and(eq(channels.id, messages.channelId), eq(channels.archived, false)))
-    .leftJoin(channelReads, and(eq(channelReads.channelId, messages.channelId), eq(channelReads.userId, userId)))
-    .where(and(sql`${messages.authorId} is distinct from ${userId}`, sql`${messages.createdAt} > coalesce(${channelReads.readAt}, 'epoch')`));
-  return r?.n ?? 0;
+/** Channels anyone can see, plus the direct messages this person is in. */
+function visibleTo(userId: string) {
+  return sql`(${channels.kind} = 'channel' or exists (select 1 from ${channelMembers} where ${channelMembers.channelId} = ${channels.id} and ${channelMembers.userId} = ${userId}))`;
+}
+
+export async function canSee(userId: string, channel: { id: string; kind: string }) {
+  if (channel.kind !== "dm") return true;
+  const [m] = await db
+    .select({ id: channelMembers.userId })
+    .from(channelMembers)
+    .where(and(eq(channelMembers.channelId, channel.id), eq(channelMembers.userId, userId)));
+  return !!m;
+}
+
+export type DirectRow = { userId: string; name: string; channelId: string | null; unread: number; lastAt: Date | null };
+
+/**
+ * Everyone else on the team, for the Direct messages list: the conversation with them if
+ * there is one, its unread count and last message. Unread first, then most recent, then by name.
+ */
+export async function getDirects(userId: string): Promise<DirectRow[]> {
+  const other = alias(channelMembers, "other");
+  const mine = alias(channelMembers, "mine");
+  const [people, convos] = await Promise.all([
+    getPeople(),
+    db
+      .select({
+        channelId: channels.id,
+        otherId: other.userId,
+        lastAt: sql<Date | null>`(select max(${messages.createdAt}) from ${messages} where ${messages.channelId} = ${channels.id})`.mapWith(
+          (v) => (v ? new Date(v) : null),
+        ),
+        unread: sql<number>`(select count(*)::int from ${messages} where ${messages.channelId} = ${channels.id}
+          and ${messages.authorId} is distinct from ${userId}
+          and ${messages.createdAt} > coalesce((select ${channelReads.readAt} from ${channelReads}
+            where ${channelReads.channelId} = ${channels.id} and ${channelReads.userId} = ${userId}), 'epoch'))`,
+      })
+      .from(mine)
+      .innerJoin(channels, and(eq(channels.id, mine.channelId), eq(channels.kind, "dm")))
+      .innerJoin(other, and(eq(other.channelId, channels.id), sql`${other.userId} <> ${userId}`))
+      .where(eq(mine.userId, userId)),
+  ]);
+  const byOther = new Map(convos.map((c) => [c.otherId, c]));
+  return people
+    .filter((p) => p.id !== userId)
+    .map((p) => {
+      const c = byOther.get(p.id);
+      return { userId: p.id, name: p.name, channelId: c?.channelId ?? null, unread: c?.unread ?? 0, lastAt: c?.lastAt ?? null };
+    })
+    .sort(
+      (a, b) =>
+        Number(b.unread > 0) - Number(a.unread > 0) ||
+        (b.lastAt?.getTime() ?? 0) - (a.lastAt?.getTime() ?? 0) ||
+        a.name.localeCompare(b.name),
+    );
+}
+
+/** The direct message between two people, made the first time either opens it. */
+export async function dmWith(userId: string, otherId: string) {
+  const [a, b] = [userId, otherId].sort();
+  const name = `dm:${a}:${b}`;
+  await db.insert(channels).values({ name, kind: "dm", createdById: userId }).onConflictDoNothing({ target: channels.name });
+  const [c] = await db.select({ id: channels.id }).from(channels).where(eq(channels.name, name));
+  await db
+    .insert(channelMembers)
+    .values([
+      { channelId: c.id, userId: a },
+      { channelId: c.id, userId: b },
+    ])
+    .onConflictDoNothing();
+  return c.id;
+}
+
+/** The other person in a direct message. */
+export async function dmOther(channelId: string, userId: string) {
+  const [o] = await db
+    .select({ id: users.id, name: users.name })
+    .from(channelMembers)
+    .innerJoin(users, eq(users.id, channelMembers.userId))
+    .where(and(eq(channelMembers.channelId, channelId), sql`${channelMembers.userId} <> ${userId}`));
+  return o ?? null;
 }
 
 export async function markRead(userId: string, channelId: string) {
@@ -171,21 +244,22 @@ export async function threadPeople(rootId: string) {
 
 
 /**
- * For the top strip: unread messages by others, how many of them mention you (or @here),
+ * For the top strip: unread messages by others, how many are for you (a direct message, or a mention or @here),
  * and the channel with the newest unread message so the icon can open it.
  */
 export async function chatCounts(user: { id: string; name: string }) {
   const rows = await db
-    .select({ channelId: messages.channelId, body: messages.body })
+    .select({ channelId: messages.channelId, body: messages.body, kind: channels.kind })
     .from(messages)
-    .innerJoin(channels, and(eq(channels.id, messages.channelId), eq(channels.archived, false)))
+    .innerJoin(channels, and(eq(channels.id, messages.channelId), eq(channels.archived, false), visibleTo(user.id)))
     .leftJoin(channelReads, and(eq(channelReads.channelId, messages.channelId), eq(channelReads.userId, user.id)))
     .where(and(sql`${messages.authorId} is distinct from ${user.id}`, sql`${messages.createdAt} > coalesce(${channelReads.readAt}, 'epoch')`))
     .orderBy(desc(messages.createdAt))
     .limit(500);
   return {
     unread: rows.length,
-    mentions: rows.filter((r) => mentionedIds(r.body, [user], "").length > 0).length,
+    // "for you": direct messages, and channel messages that mention you
+    mentions: rows.filter((r) => r.kind === "dm" || mentionedIds(r.body, [user], "").length > 0).length,
     channelId: rows[0]?.channelId ?? null,
   };
 }

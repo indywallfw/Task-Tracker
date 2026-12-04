@@ -2,7 +2,7 @@
 export default function ChatHome() {
   return (
     <div className="flex flex-1 items-center justify-center p-6 text-center">
-      <p className="text-sm text-stone-500">Pick a channel on the left, or start a new one.</p>
+      <p className="text-sm text-stone-500">Pick a channel or a teammate on the left.</p>
     </div>
   );
 }
