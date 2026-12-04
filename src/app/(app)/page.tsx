@@ -12,7 +12,6 @@ import {
   getLastWeek,
   getNeedsYou,
   getNextUp,
-  getPulse,
   getToday,
   getWaitingOnMe,
   getWeekAhead,
@@ -21,7 +20,6 @@ import {
   weekStart,
   type NeedsItem,
   type NextItem,
-  type PulseItem,
   type WeekItem,
 } from "@/lib/my-work";
 import { carryOverToTomorrow, dismissWeekCard, nextUpAction } from "@/actions/home";
@@ -34,7 +32,7 @@ export const metadata = { title: "My work" };
 
 /**
  * My work: from the big picture down to right now.
- * Pulse (pinned) → greeting and your day in a line → who's waiting on you → today → next up
+ * (The launch pulse strip sits above, from the layout.) Greeting and your day in a line → who's waiting on you → today → next up
  * → what changed since your last visit. Quick add is pinned to the bottom on phones.
  * On desktop: today and next up on the left; unblock, needs you and the week ahead on the right.
  */
@@ -52,8 +50,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const visit = await recordVisit(user.id);
   const mine = await queryTasks([eq(tasks.assigneeId, user.id), ne(tasks.status, "done")]);
   const showWeek = dow >= 1 && dow <= 3 && visit.weekDismissed !== monday;
-  const [pulse, waiting, next, day, wrap, needs, lists, lastWeek, week] = await Promise.all([
-    getPulse(user.id, today),
+  const [waiting, next, day, wrap, needs, lists, lastWeek, week] = await Promise.all([
     getWaitingOnMe(user.id),
     getNextUp(user.id, mine, today),
     getToday(user.id, today),
@@ -90,8 +87,6 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
 
   return (
     <div className="pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-10">
-      <PulseStrip pulse={pulse} />
-
       <div className="mx-auto max-w-5xl px-4 pt-4 md:px-8 md:pt-6">
         <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
@@ -164,53 +159,6 @@ function SectionTitle({ children, aside }: { children: React.ReactNode; aside?: 
       <h2 className="text-sm font-medium text-stone-700">{children}</h2>
       {aside && <span className="text-xs text-stone-500">{aside}</span>}
     </div>
-  );
-}
-
-/** Launch pulse: one ring per product's active pipeline, and the team's state. Pinned under the header. */
-function PulseStrip({ pulse }: { pulse: { items: PulseItem[]; inProgress: number; blocked: number } }) {
-  return (
-    <div className="sticky top-[calc(env(safe-area-inset-top)+45px)] z-10 border-b border-stone-200 bg-[var(--background)] md:top-0">
-      <div className="mx-auto flex max-w-5xl items-center gap-4 overflow-x-auto px-4 py-2 [scrollbar-width:none] md:px-8">
-        {pulse.items.map((p) => (
-          <Link
-            key={p.productId}
-            href={`/products/${p.productId}?tab=pipeline`}
-            className="flex shrink-0 items-center gap-1.5 rounded-md text-xs text-stone-700 hover:text-stone-950"
-            title={`${p.product} ${p.version}: ${p.percent}% ready${p.blocked ? `, ${p.blocked} blocked` : ""}${p.overdue ? `, ${p.overdue} overdue` : ""}`}
-          >
-            <Ring percent={p.percent} warn={p.blocked > 0 || p.overdue > 0} />
-            <span className="max-w-[7rem] truncate font-medium">{p.product}</span>
-            <span className="text-stone-500">{p.percent}%</span>
-          </Link>
-        ))}
-        {pulse.items.length === 0 && <span className="text-xs text-stone-500">No launch pipelines running.</span>}
-        <span className="ml-auto shrink-0 pl-2 text-xs text-stone-500">
-          {pulse.inProgress} in progress
-          {pulse.blocked > 0 && <span className="text-red-600"> · {pulse.blocked} blocked</span>}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function Ring({ percent, warn }: { percent: number; warn: boolean }) {
-  const r = 8;
-  const c = 2 * Math.PI * r;
-  return (
-    <svg viewBox="0 0 20 20" className="h-5 w-5 -rotate-90" aria-hidden>
-      <circle cx="10" cy="10" r={r} fill="none" strokeWidth="3" className="stroke-stone-200" />
-      <circle
-        cx="10"
-        cy="10"
-        r={r}
-        fill="none"
-        strokeWidth="3"
-        strokeLinecap="round"
-        strokeDasharray={`${(percent / 100) * c} ${c}`}
-        className={warn ? "stroke-amber-500" : "stroke-emerald-500"}
-      />
-    </svg>
   );
 }
 

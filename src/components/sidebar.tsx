@@ -291,14 +291,12 @@ export function Sidebar({
   products,
   docTree,
   pipelines,
-  chatUnread = 0,
 }: {
   user: CurrentUser;
   projects: { id: string; name: string; key: string; productId: string | null; sprintTracker: boolean }[];
   products: { id: string; name: string; pipelineClosed: boolean }[];
   docTree: DocNode[];
   pipelines: { productId: string; version: string; name: string; kind: string; percent: number }[];
-  chatUnread?: number;
 }) {
   const productIds = new Set(products.map((p) => p.id));
   // projects of an archived product are listed with the loose ones so they stay reachable
@@ -389,12 +387,6 @@ export function Sidebar({
       <nav className="flex-1 space-y-5 overflow-y-auto overscroll-contain px-2 pb-4">
         <div className="space-y-0.5">
           <NavLink href="/">My work</NavLink>
-          <NavLink href="/chat">
-            <span className="flex items-center justify-between gap-2">
-              Chat
-              {chatUnread > 0 && <span className="rounded-full bg-red-500 px-1.5 text-[11px] font-medium leading-5 text-white">{chatUnread}</span>}
-            </span>
-          </NavLink>
           <NavLink href="/todos">To-dos</NavLink>
           <NavLink href="/calendar">Calendar</NavLink>
           <NavLink href="/leads">Leads</NavLink>

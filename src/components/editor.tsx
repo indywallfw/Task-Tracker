@@ -120,7 +120,7 @@ function Toolbar({ editor, saveState }: { editor: Editor; saveState: SaveState }
     </button>
   );
   return (
-    <div className="sticky top-0 z-10 mb-4 flex flex-wrap items-center gap-0.5 border-b border-stone-200 bg-[var(--background)] py-1.5">
+    <div className="sticky top-[calc(env(safe-area-inset-top)+45px+2.5rem)] z-10 mb-4 md:top-[2.5rem] flex flex-wrap items-center gap-0.5 border-b border-stone-200 bg-[var(--background)] py-1.5">
       {btn(s.bold, "B", () => c().toggleBold().run(), "Bold")}
       {btn(s.italic, "I", () => c().toggleItalic().run(), "Italic")}
       {btn(s.strike, "S", () => c().toggleStrike().run(), "Strikethrough")}

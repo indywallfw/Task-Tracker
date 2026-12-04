@@ -13,7 +13,7 @@ export function ChatShell({ channels, children }: { channels: ChannelRow[]; chil
   const path = usePathname();
   const inChannel = path !== "/chat";
   return (
-    <div className="flex h-[calc(100dvh-45px-env(safe-area-inset-top))] md:h-dvh">
+    <div className="flex h-[calc(100dvh-45px-2.5rem-env(safe-area-inset-top))] md:h-[calc(100dvh-2.5rem)]">
       <ChatPoller />
       <aside className={`${inChannel ? "hidden md:flex" : "flex"} w-full shrink-0 flex-col border-stone-200 md:w-60 md:border-r`}>
         <div className="flex items-center justify-between px-4 pt-4 pb-2">

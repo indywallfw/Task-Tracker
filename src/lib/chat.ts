@@ -169,3 +169,23 @@ export async function threadPeople(rootId: string) {
   return rows.map((r) => r.id!);
 }
 
+
+/**
+ * For the top strip: unread messages by others, how many of them mention you (or @here),
+ * and the channel with the newest unread message so the icon can open it.
+ */
+export async function chatCounts(user: { id: string; name: string }) {
+  const rows = await db
+    .select({ channelId: messages.channelId, body: messages.body })
+    .from(messages)
+    .innerJoin(channels, and(eq(channels.id, messages.channelId), eq(channels.archived, false)))
+    .leftJoin(channelReads, and(eq(channelReads.channelId, messages.channelId), eq(channelReads.userId, user.id)))
+    .where(and(sql`${messages.authorId} is distinct from ${user.id}`, sql`${messages.createdAt} > coalesce(${channelReads.readAt}, 'epoch')`))
+    .orderBy(desc(messages.createdAt))
+    .limit(500);
+  return {
+    unread: rows.length,
+    mentions: rows.filter((r) => mentionedIds(r.body, [user], "").length > 0).length,
+    channelId: rows[0]?.channelId ?? null,
+  };
+}

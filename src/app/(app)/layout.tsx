@@ -2,24 +2,31 @@ import { requireUser } from "@/lib/auth";
 import { getActiveProjects, getDocTree } from "@/lib/data";
 import { getActiveProducts } from "@/lib/products";
 import { getPipelines } from "@/lib/releases";
-import { unreadTotal } from "@/lib/chat";
+import { chatCounts } from "@/lib/chat";
+import { getPulse } from "@/lib/my-work";
+import { todayISO } from "@/lib/constants";
+import { TopStrip } from "@/components/top-strip";
 import { Sidebar } from "@/components/sidebar";
 import { DocsPanel } from "@/components/docs-panel";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
-  const [projects, products, docTree, pipelines, chatUnread] = await Promise.all([
+  const [projects, products, docTree, pipelines, pulse, chat] = await Promise.all([
     getActiveProjects(),
     getActiveProducts(),
     getDocTree(),
     getPipelines(),
-    unreadTotal(user.id),
+    getPulse(user.id, todayISO()),
+    chatCounts(user),
   ]);
 
   return (
     <div className="min-h-screen md:flex">
-      <Sidebar user={user} projects={projects} products={products} docTree={docTree} pipelines={pipelines} chatUnread={chatUnread} />
-      <main className="min-w-0 flex-1">{children}</main>
+      <Sidebar user={user} projects={projects} products={products} docTree={docTree} pipelines={pipelines} />
+      <main className="min-w-0 flex-1">
+        <TopStrip pulse={pulse} chat={chat} />
+        {children}
+      </main>
       <DocsPanel docTree={docTree} products={products} />
     </div>
   );
