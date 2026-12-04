@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { canSee, dmOther, getChannel, getChannelMessages, getPeople, getThread, markRead, taskRefs, type ChatMessage, type TaskRef } from "@/lib/chat";
+import { canSee, dmOther, getChannel, getChannelMessages, getPeople, getReads, getThread, markRead, taskRefs, type ChatMessage, type ReadReceipt, type TaskRef } from "@/lib/chat";
 import { Avatar } from "@/components/avatar";
 import { Composer } from "@/components/chat/composer";
 import { MessageBody } from "@/components/chat/message-body";
 import { MessageScroller } from "@/components/chat/live";
 import { OwnMessageTools } from "@/components/chat/message-tools";
 import { LocalTime } from "@/components/chat/local-time";
+import { ReadMark } from "@/components/chat/read-mark";
 
 export async function generateMetadata({ params }: PageProps<"/chat/[id]">) {
   const user = await requireUser();
@@ -31,9 +32,17 @@ export default async function ChannelPage({ params, searchParams }: PageProps<"/
   const threadId = typeof sp.thread === "string" && /^[0-9a-f-]{36}$/.test(sp.thread) ? sp.thread : null;
 
   const [list, thread, people] = await Promise.all([getChannelMessages(id), threadId ? getThread(threadId) : Promise.resolve([]), getPeople(), markRead(user.id, id)]);
-  const refs = await taskRefs([...list, ...thread].map((m) => m.body));
+  const mine = [...list, ...thread].filter((m) => m.authorId === user.id);
+  const [refs, readMap] = await Promise.all([taskRefs([...list, ...thread].map((m) => m.body)), getReads(mine.map((m) => m.id))]);
   const root = thread.find((m) => m.id === threadId && m.parentId === null);
   const openThread = root ? thread : [];
+  // your latest message in the channel and in the open thread get "Read …" / "Sent …" in words
+  const latest = new Set(
+    [list.filter((m) => m.authorId === user.id).at(-1)?.id, openThread.filter((m) => m.authorId === user.id && m.id !== root?.id).at(-1)?.id].filter(
+      (x): x is string => !!x,
+    ),
+  );
+  const receipts: Receipts = { reads: readMap, dm: !!other, latest };
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -58,7 +67,7 @@ export default async function ChannelPage({ params, searchParams }: PageProps<"/
               {other ? `This is the start of your conversation with ${other.name.split(" ")[0]}. Only the two of you can see it.` : "No messages yet. Say hello, or mention a task like IWQA-31."}
             </p>
           ) : (
-            <MessageList items={list} refs={refs} me={user} channelId={id} activeThread={threadId} />
+            <MessageList items={list} refs={refs} me={user} channelId={id} activeThread={threadId} receipts={receipts} />
           )}
         </MessageScroller>
         <div className="border-t border-stone-200 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:px-5 md:pb-3">
@@ -81,12 +90,12 @@ export default async function ChannelPage({ params, searchParams }: PageProps<"/
             </Link>
           </header>
           <MessageScroller lastId={openThread.at(-1)?.id ?? null} className="min-h-0 flex-1 overflow-y-auto px-3 py-3 md:px-4">
-            <MessageItem m={root} refs={refs} me={user} channelId={id} inThread />
+            <MessageItem m={root} refs={refs} me={user} channelId={id} inThread receipts={receipts} />
             <div className="my-2 flex items-center gap-2 text-xs text-stone-500">
               {openThread.length - 1} {openThread.length === 2 ? "reply" : "replies"}
               <span className="h-px flex-1 bg-stone-200" />
             </div>
-            <MessageList items={openThread.filter((m) => m.id !== root.id)} after={root.createdAt} refs={refs} me={user} channelId={id} inThread />
+            <MessageList items={openThread.filter((m) => m.id !== root.id)} after={root.createdAt} refs={refs} me={user} channelId={id} inThread receipts={receipts} />
           </MessageScroller>
           <div className="border-t border-stone-200 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:px-4 md:pb-3">
             <Composer channelId={id} parentId={root.id} people={people} placeholder="Reply…" autoFocus />
@@ -98,8 +107,21 @@ export default async function ChannelPage({ params, searchParams }: PageProps<"/
 }
 
 type Me = { id: string; name: string };
+type Receipts = { reads: Record<string, ReadReceipt[]>; dm: boolean; latest: Set<string> };
 
-function MessageList({ after, ...props }: { items: ChatMessage[]; refs: Record<string, TaskRef>; me: Me; channelId: string; activeThread?: string | null; inThread?: boolean; after?: Date }) {
+function MessageList({
+  after,
+  ...props
+}: {
+  items: ChatMessage[];
+  refs: Record<string, TaskRef>;
+  me: Me;
+  channelId: string;
+  activeThread?: string | null;
+  inThread?: boolean;
+  after?: Date;
+  receipts: Receipts;
+}) {
   const out: React.ReactNode[] = [];
   let prev: ChatMessage | null = null;
   let lastDay = after?.toDateString() ?? null;
@@ -131,6 +153,7 @@ function MessageItem({
   compact,
   activeThread,
   inThread,
+  receipts,
 }: {
   m: ChatMessage;
   refs: Record<string, TaskRef>;
@@ -139,7 +162,17 @@ function MessageItem({
   compact?: boolean;
   activeThread?: string | null;
   inThread?: boolean;
+  receipts: Receipts;
 }) {
+  const own = m.authorId === me.id;
+  const mark = own && (
+    <ReadMark
+      sentAt={m.createdAt.toISOString()}
+      reads={(receipts.reads[m.id] ?? []).map((r) => ({ name: r.name, at: r.at.toISOString() }))}
+      dm={receipts.dm}
+      line={receipts.latest.has(m.id)}
+    />
+  );
   const threadHref = `/chat/${channelId}?thread=${m.id}`;
   const reply = inThread ? null : (
     <Link href={threadHref} scroll={false} className="rounded px-1.5 py-0.5 text-stone-600 hover:bg-stone-100">
@@ -159,7 +192,7 @@ function MessageItem({
     >
       <div className="w-7 shrink-0 pt-0.5">
         {compact ? (
-          <span className="invisible block pt-0.5 text-[10px] text-stone-400 group-hover:visible">
+          <span className="invisible block pt-0.5 text-[10px] text-stone-400 group-hover:visible [@media(hover:none)]:visible">
             <LocalTime at={m.createdAt} as="short" />
           </span>
         ) : (
@@ -175,7 +208,7 @@ function MessageItem({
             </span>
           </p>
         )}
-        {m.authorId === me.id ? (
+        {own ? (
           <OwnMessageTools id={m.id} body={m.body} reply={reply}>
             {body}
           </OwnMessageTools>
@@ -185,6 +218,7 @@ function MessageItem({
             {reply && <div className="absolute -top-3 right-2 hidden rounded-md border border-stone-200 bg-white p-0.5 text-xs shadow-sm group-hover:flex">{reply}</div>}
           </>
         )}
+        {mark && (receipts.latest.has(m.id) ? <div className="mt-0.5">{mark}</div> : <span className="absolute right-2 bottom-1">{mark}</span>)}
         {!inThread && m.replies === 0 && (
           <Link href={threadHref} scroll={false} className="text-[11px] text-stone-400 hover:underline [@media(hover:hover)]:hidden">
             Reply

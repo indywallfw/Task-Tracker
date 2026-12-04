@@ -383,6 +383,21 @@ export const channelReads = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.channelId] })],
 );
 
+/** When each person first read a message (not their own), for read receipts. */
+export const messageReads = pgTable(
+  "message_reads",
+  {
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    readAt: timestamp("read_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.userId] })],
+);
+
 /** Client leads (CRM). */
 export const leads = pgTable(
   "leads",

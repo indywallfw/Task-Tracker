@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { channelMembers, channelReads, channels, db, messages, projects, tasks, users } from "@/db";
+import { channelMembers, channelReads, channels, db, messageReads, messages, projects, tasks, users } from "@/db";
 
 /**
  * Team chat: open channels with threads, and 1:1 direct messages (a channel of kind "dm"
@@ -115,11 +115,42 @@ export async function dmOther(channelId: string, userId: string) {
   return o ?? null;
 }
 
+/**
+ * Marks a conversation read up to now. Messages by others that arrived since the last read get
+ * a first-read time (the read receipt); one statement, so nothing slips between the two.
+ */
 export async function markRead(userId: string, channelId: string) {
-  await db
-    .insert(channelReads)
-    .values({ userId, channelId, readAt: new Date() })
-    .onConflictDoUpdate({ target: [channelReads.userId, channelReads.channelId], set: { readAt: new Date() } });
+  await db.execute(sql`
+    with prev as (
+      select ${channelReads.readAt} as at from ${channelReads}
+      where ${channelReads.userId} = ${userId} and ${channelReads.channelId} = ${channelId}
+    ), seen as (
+      insert into ${messageReads} (message_id, user_id, read_at)
+      select ${messages.id}, ${userId}, now() from ${messages}
+      where ${messages.channelId} = ${channelId}
+        and ${messages.authorId} is distinct from ${userId}
+        and ${messages.createdAt} > coalesce((select at from prev), 'epoch')
+        and ${messages.createdAt} <= now()
+      on conflict do nothing
+    )
+    insert into ${channelReads} (user_id, channel_id, read_at) values (${userId}, ${channelId}, now())
+    on conflict (user_id, channel_id) do update set read_at = now()`);
+}
+
+export type ReadReceipt = { name: string; at: Date };
+
+/** Who has read each of these messages, and when they first did. */
+export async function getReads(messageIds: string[]): Promise<Record<string, ReadReceipt[]>> {
+  if (!messageIds.length) return {};
+  const rows = await db
+    .select({ messageId: messageReads.messageId, name: users.name, at: messageReads.readAt })
+    .from(messageReads)
+    .innerJoin(users, eq(users.id, messageReads.userId))
+    .where(inArray(messageReads.messageId, messageIds))
+    .orderBy(asc(messageReads.readAt));
+  const out: Record<string, ReadReceipt[]> = {};
+  for (const r of rows) (out[r.messageId] ??= []).push({ name: r.name, at: r.at });
+  return out;
 }
 
 export type ChatMessage = {
