@@ -169,3 +169,42 @@ export async function threadPeople(rootId: string) {
   return rows.map((r) => r.id!);
 }
 
+
+export type ChatDigestItem = {
+  id: string;
+  parentId: string | null;
+  channelId: string;
+  channelName: string;
+  authorName: string | null;
+  body: string;
+  createdAt: Date;
+  mentionsMe: boolean;
+};
+
+/**
+ * For My work: the newest unread messages by others across channels (thread replies too),
+ * with the ones that mention you first, plus the total unread count.
+ */
+export async function getChatDigest(user: { id: string; name: string }, limit = 5) {
+  const rows = await db
+    .select({
+      id: messages.id,
+      parentId: messages.parentId,
+      channelId: messages.channelId,
+      channelName: channels.name,
+      authorName: users.name,
+      body: messages.body,
+      createdAt: messages.createdAt,
+    })
+    .from(messages)
+    .innerJoin(channels, and(eq(channels.id, messages.channelId), eq(channels.archived, false)))
+    .leftJoin(users, eq(users.id, messages.authorId))
+    .leftJoin(channelReads, and(eq(channelReads.channelId, messages.channelId), eq(channelReads.userId, user.id)))
+    .where(and(sql`${messages.authorId} is distinct from ${user.id}`, sql`${messages.createdAt} > coalesce(${channelReads.readAt}, 'epoch')`))
+    .orderBy(desc(messages.createdAt))
+    .limit(200);
+  const items: ChatDigestItem[] = rows.map((r) => ({ ...r, mentionsMe: mentionedIds(r.body, [user], "").length > 0 }));
+  const shown = [...items.filter((i) => i.mentionsMe), ...items.filter((i) => !i.mentionsMe)].slice(0, limit);
+  const channelCount = new Set(items.map((i) => i.channelId)).size;
+  return { total: items.length, channelCount, items: shown };
+}
