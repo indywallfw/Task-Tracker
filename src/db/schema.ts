@@ -325,6 +325,48 @@ export const homeVisits = pgTable("home_visits", {
   weekDismissed: date("week_dismissed"),
 });
 
+/** Team chat: open channels everyone can read, with threads. */
+export const channels = pgTable("channels", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull().unique(),
+  topic: text("topic").notNull().default(""),
+  createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+  archived: boolean("archived").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    channelId: uuid("channel_id")
+      .notNull()
+      .references(() => channels.id, { onDelete: "cascade" }),
+    // a reply's thread: the message it answers (always a top-level one)
+    parentId: uuid("parent_id").references((): AnyPgColumn => messages.id, { onDelete: "cascade" }),
+    authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
+    body: text("body").notNull(),
+    editedAt: timestamp("edited_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("messages_channel_idx").on(t.channelId, t.createdAt), index("messages_parent_idx").on(t.parentId)],
+);
+
+/** How far each person has read each channel (for unread counts). */
+export const channelReads = pgTable(
+  "channel_reads",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    channelId: uuid("channel_id")
+      .notNull()
+      .references(() => channels.id, { onDelete: "cascade" }),
+    readAt: timestamp("read_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.channelId] })],
+);
+
 /** Client leads (CRM). */
 export const leads = pgTable(
   "leads",

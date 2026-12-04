@@ -1,0 +1,197 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireUser } from "@/lib/auth";
+import { getChannel, getChannelMessages, getPeople, getThread, markRead, taskRefs, type ChatMessage, type TaskRef } from "@/lib/chat";
+import { Avatar } from "@/components/avatar";
+import { Composer } from "@/components/chat/composer";
+import { MessageBody } from "@/components/chat/message-body";
+import { MessageScroller } from "@/components/chat/live";
+import { OwnMessageTools } from "@/components/chat/message-tools";
+import { LocalTime } from "@/components/chat/local-time";
+
+export async function generateMetadata({ params }: PageProps<"/chat/[id]">) {
+  const { id } = await params;
+  const c = /^[0-9a-f-]{36}$/.test(id) ? await getChannel(id) : null;
+  return { title: c ? `#${c.name}` : "Chat" };
+}
+
+/** One channel: its messages, and the open thread beside them (over them on phones). */
+export default async function ChannelPage({ params, searchParams }: PageProps<"/chat/[id]">) {
+  const user = await requireUser();
+  const { id } = await params;
+  const sp = await searchParams;
+  if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
+  const channel = await getChannel(id);
+  if (!channel || channel.archived) notFound();
+  const threadId = typeof sp.thread === "string" && /^[0-9a-f-]{36}$/.test(sp.thread) ? sp.thread : null;
+
+  const [list, thread, people] = await Promise.all([getChannelMessages(id), threadId ? getThread(threadId) : Promise.resolve([]), getPeople(), markRead(user.id, id)]);
+  const refs = await taskRefs([...list, ...thread].map((m) => m.body));
+  const root = thread.find((m) => m.id === threadId && m.parentId === null);
+  const openThread = root ? thread : [];
+
+  return (
+    <div className="flex min-h-0 flex-1">
+      <div className={`${root ? "hidden lg:flex" : "flex"} min-w-0 flex-1 flex-col`}>
+        <header className="flex items-center gap-2 border-b border-stone-200 px-3 py-2.5 md:px-5">
+          <Link href="/chat" className="-ml-1 flex h-9 w-9 items-center justify-center rounded-md text-2xl text-stone-600 hover:bg-stone-200/50 md:hidden" aria-label="All channels">
+            ‹
+          </Link>
+          <div className="min-w-0">
+            <h1 className="truncate font-semibold"># {channel.name}</h1>
+            {channel.topic && <p className="truncate text-xs text-stone-500">{channel.topic}</p>}
+          </div>
+        </header>
+        <MessageScroller lastId={list.at(-1)?.id ?? null} className="min-h-0 flex-1 overflow-y-auto px-3 py-3 md:px-5">
+          {list.length === 0 ? (
+            <p className="py-10 text-center text-sm text-stone-500">No messages yet. Say hello, or mention a task like IWQA-31.</p>
+          ) : (
+            <MessageList items={list} refs={refs} me={user} channelId={id} activeThread={threadId} />
+          )}
+        </MessageScroller>
+        <div className="border-t border-stone-200 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:px-5 md:pb-3">
+          <Composer channelId={id} people={people} placeholder={`Message #${channel.name}`} />
+        </div>
+      </div>
+
+      {root && (
+        <aside className="flex min-w-0 flex-1 flex-col border-stone-200 lg:max-w-md lg:border-l">
+          <header className="flex items-center gap-2 border-b border-stone-200 px-3 py-2.5 md:px-4">
+            <Link href={`/chat/${id}`} className="-ml-1 flex h-9 w-9 items-center justify-center rounded-md text-2xl text-stone-600 hover:bg-stone-200/50 lg:hidden" aria-label="Back to channel">
+              ‹
+            </Link>
+            <div className="min-w-0 flex-1">
+              <h2 className="font-semibold">Thread</h2>
+              <p className="truncate text-xs text-stone-500"># {channel.name}</p>
+            </div>
+            <Link href={`/chat/${id}`} className="hidden rounded-md px-2 py-1 text-stone-500 hover:bg-stone-200/50 lg:block" aria-label="Close thread">
+              ✕
+            </Link>
+          </header>
+          <MessageScroller lastId={openThread.at(-1)?.id ?? null} className="min-h-0 flex-1 overflow-y-auto px-3 py-3 md:px-4">
+            <MessageItem m={root} refs={refs} me={user} channelId={id} inThread />
+            <div className="my-2 flex items-center gap-2 text-xs text-stone-500">
+              {openThread.length - 1} {openThread.length === 2 ? "reply" : "replies"}
+              <span className="h-px flex-1 bg-stone-200" />
+            </div>
+            <MessageList items={openThread.filter((m) => m.id !== root.id)} after={root.createdAt} refs={refs} me={user} channelId={id} inThread />
+          </MessageScroller>
+          <div className="border-t border-stone-200 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:px-4 md:pb-3">
+            <Composer channelId={id} parentId={root.id} people={people} placeholder="Reply…" autoFocus />
+          </div>
+        </aside>
+      )}
+    </div>
+  );
+}
+
+type Me = { id: string; name: string };
+
+function MessageList({ after, ...props }: { items: ChatMessage[]; refs: Record<string, TaskRef>; me: Me; channelId: string; activeThread?: string | null; inThread?: boolean; after?: Date }) {
+  const out: React.ReactNode[] = [];
+  let prev: ChatMessage | null = null;
+  let lastDay = after?.toDateString() ?? null;
+  for (const m of props.items) {
+    if (lastDay !== m.createdAt.toDateString()) {
+      out.push(
+        <div key={`d${m.id}`} className="my-3 flex items-center gap-2 text-xs font-medium text-stone-500">
+          <span className="h-px flex-1 bg-stone-200" />
+          <LocalTime at={m.createdAt} as="day" />
+          <span className="h-px flex-1 bg-stone-200" />
+        </div>,
+      );
+      prev = null;
+      lastDay = m.createdAt.toDateString();
+    }
+    // the same person within five minutes reads as one block
+    const compact = !!prev && prev.authorId === m.authorId && m.createdAt.getTime() - prev.createdAt.getTime() < 5 * 60000 && !prev.replies;
+    out.push(<MessageItem key={m.id} m={m} compact={compact} {...props} />);
+    prev = m;
+  }
+  return <>{out}</>;
+}
+
+function MessageItem({
+  m,
+  refs,
+  me,
+  channelId,
+  compact,
+  activeThread,
+  inThread,
+}: {
+  m: ChatMessage;
+  refs: Record<string, TaskRef>;
+  me: Me;
+  channelId: string;
+  compact?: boolean;
+  activeThread?: string | null;
+  inThread?: boolean;
+}) {
+  const threadHref = `/chat/${channelId}?thread=${m.id}`;
+  const reply = inThread ? null : (
+    <Link href={threadHref} scroll={false} className="rounded px-1.5 py-0.5 text-stone-600 hover:bg-stone-100">
+      Reply in thread
+    </Link>
+  );
+  const body = (
+    <div className="text-sm leading-relaxed text-stone-800">
+      <MessageBody body={m.body} refs={refs} me={me.name} />
+      {m.editedAt && <span className="text-[11px] text-stone-400"> (edited)</span>}
+    </div>
+  );
+  return (
+    <div
+      id={`m-${m.id}`}
+      className={`group relative -mx-2 flex gap-2.5 rounded-md px-2 hover:bg-stone-50 ${compact ? "py-0.5" : "mt-2 py-1"} ${activeThread === m.id ? "bg-stone-100" : ""}`}
+    >
+      <div className="w-7 shrink-0 pt-0.5">
+        {compact ? (
+          <span className="invisible block pt-0.5 text-[10px] text-stone-400 group-hover:visible">
+            <LocalTime at={m.createdAt} as="short" />
+          </span>
+        ) : (
+          <Avatar name={m.authorName ?? "?"} size="md" />
+        )}
+      </div>
+      <div className="min-w-0 flex-1">
+        {!compact && (
+          <p className="flex items-baseline gap-2">
+            <span className="text-sm font-semibold text-stone-900">{m.authorName ?? "Someone"}</span>
+            <span className="text-[11px] text-stone-400">
+              <LocalTime at={m.createdAt} as="time" />
+            </span>
+          </p>
+        )}
+        {m.authorId === me.id ? (
+          <OwnMessageTools id={m.id} body={m.body} reply={reply}>
+            {body}
+          </OwnMessageTools>
+        ) : (
+          <>
+            {body}
+            {reply && <div className="absolute -top-3 right-2 hidden rounded-md border border-stone-200 bg-white p-0.5 text-xs shadow-sm group-hover:flex">{reply}</div>}
+          </>
+        )}
+        {!inThread && m.replies === 0 && (
+          <Link href={threadHref} scroll={false} className="text-[11px] text-stone-400 hover:underline [@media(hover:hover)]:hidden">
+            Reply
+          </Link>
+        )}
+        {!inThread && m.replies > 0 && (
+          <Link href={threadHref} scroll={false} className="mt-1 inline-flex items-center gap-1.5 rounded-md py-0.5 text-xs font-medium text-brand hover:underline">
+            {m.replyNames.slice(0, 3).map((n) => (
+              <Avatar key={n} name={n} />
+            ))}
+            {m.replies} {m.replies === 1 ? "reply" : "replies"}
+            {m.lastReplyAt && (
+              <span className="font-normal text-stone-400">
+                · last <LocalTime at={m.lastReplyAt} as="time" />
+              </span>
+            )}
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}

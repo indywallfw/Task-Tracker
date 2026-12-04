@@ -68,7 +68,7 @@ export function DocsPanel({ docTree, products }: { docTree: DocNode[]; products:
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-30 flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-3.5 py-2 text-sm font-medium text-stone-700 shadow-md hover:bg-stone-50"
+        className={`fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-30 items-center ${pathname.startsWith("/chat") ? "hidden" : "flex"} gap-1.5 rounded-full border border-stone-300 bg-white px-3.5 py-2 text-sm font-medium text-stone-700 shadow-md hover:bg-stone-50`}
         aria-expanded={open}
         aria-controls="docs-panel"
         title="Docs for this page (Alt+D)"
