@@ -245,6 +245,38 @@ export async function taskRefs(bodies: string[]): Promise<Record<string, TaskRef
   return out;
 }
 
+export type TaskSuggestion = { key: string; title: string; status: string };
+
+/**
+ * Tasks for the composer's dropdown. "IWQA" or "iwqa-3" matches by key and number; "#firewall ipv6"
+ * (title words, any order) matches by title. Open tasks first, then the newest.
+ */
+export async function suggestTasks(q: string): Promise<TaskSuggestion[]> {
+  const ref = sql<string>`${projects.key} || '-' || ${tasks.number}`;
+  const byKey = /^([A-Za-z][A-Za-z0-9]{1,9})(?:-(\d{0,6}))?$/.exec(q);
+  const words = q.startsWith("#") ? q.slice(1).trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, 5) : [];
+  if (!byKey && !words.length) return [];
+  const where = byKey
+    ? and(
+        sql`${projects.key} ilike ${byKey[1].replace(/[%_]/g, "") + "%"}`,
+        byKey[2] ? sql`${tasks.number}::text like ${byKey[2] + "%"}` : undefined,
+      )
+    : and(...words.map((w) => sql`${tasks.title} ilike ${"%" + w.replace(/[%_\\]/g, "") + "%"}`));
+  return db
+    .select({ key: ref, title: tasks.title, status: tasks.status })
+    .from(tasks)
+    .innerJoin(projects, eq(projects.id, tasks.projectId))
+    .where(and(eq(projects.archived, false), where))
+    .orderBy(
+      ...(byKey?.[2]
+        ? // "IWQA-3": IWQA-3 first, then IWQA-30…, closest numbers first, done ones last
+          [sql`length(${tasks.number}::text)`, sql`(${tasks.status} = 'done')`, asc(tasks.number)]
+        : // a key or title words: open tasks first, recently touched first
+          [sql`(${tasks.status} = 'done')`, desc(tasks.updatedAt)]),
+    )
+    .limit(8);
+}
+
 export async function getPeople() {
   return db.select({ id: users.id, name: users.name }).from(users).orderBy(users.name);
 }

@@ -8,6 +8,7 @@ import { todayISO } from "@/lib/constants";
 import { TopStrip } from "@/components/top-strip";
 import { Sidebar } from "@/components/sidebar";
 import { DocsPanel } from "@/components/docs-panel";
+import { ChatDock } from "@/components/chat/chat-dock";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
@@ -25,7 +26,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       <Sidebar user={user} projects={projects} products={products} docTree={docTree} pipelines={pipelines} />
       <main className="min-w-0 flex-1">
         <TopStrip pulse={pulse} chat={chat} />
-        {children}
+        <div className="md:flex">
+          <div className="min-w-0 flex-1">{children}</div>
+          <ChatDock />
+        </div>
       </main>
       <DocsPanel docTree={docTree} products={products} />
     </div>

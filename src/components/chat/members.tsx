@@ -11,12 +11,14 @@ type Person = { id: string; name: string };
  * removing them (the channel's creator or an admin), and leaving.
  */
 export function ChannelMembers({
+  base,
   channelId,
   members,
   others,
   meId,
   canRemove,
 }: {
+  base: string;
   channelId: string;
   members: Person[];
   others: Person[];
@@ -42,7 +44,7 @@ export function ChannelMembers({
   const shown = others.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase()));
 
   return (
-    <div ref={box} className="relative ml-auto shrink-0">
+    <div ref={box} className="relative shrink-0">
       <button
         type="button"
         onClick={() => {
@@ -136,6 +138,7 @@ export function ChannelMembers({
               >
                 <input type="hidden" name="channelId" value={channelId} />
                 <input type="hidden" name="userId" value={meId} />
+                <input type="hidden" name="back" value={base} />
                 <button className="w-full rounded-md px-1.5 py-1.5 text-left text-sm text-red-700 hover:bg-red-50">Leave channel</button>
               </form>
             </>

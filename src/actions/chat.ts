@@ -6,7 +6,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { channelMembers, channelReads, channels, db, messages, users } from "@/db";
 import { requireUser } from "@/lib/auth";
-import { canSee, channelSlug, dmOther, getMembers, markRead, mentionedIds, threadPeople } from "@/lib/chat";
+import { canSee, channelSlug, dmOther, getMembers, markRead, mentionedIds, suggestTasks, threadPeople, type TaskSuggestion } from "@/lib/chat";
 import { notifyUsers } from "@/lib/push";
 
 type State = { ok?: string; error?: string } | undefined;
@@ -64,6 +64,12 @@ export async function postMessage(_: State, formData: FormData): Promise<State> 
   revalidatePath(`/chat/${channelId}`);
   revalidatePath("/chat", "layout");
   return { ok: "Sent." };
+}
+
+/** Tasks matching what's being typed in the message box (a key like IWQA-3, or #title words). */
+export async function findTasks(q: string): Promise<TaskSuggestion[]> {
+  await requireUser();
+  return suggestTasks(String(q).slice(0, 80));
 }
 
 export async function editMessage(formData: FormData) {
@@ -163,7 +169,7 @@ export async function removeMember(formData: FormData) {
   await db.delete(channelMembers).where(and(eq(channelMembers.channelId, ch.id), eq(channelMembers.userId, who)));
   await db.delete(channelReads).where(and(eq(channelReads.channelId, ch.id), eq(channelReads.userId, who)));
   revalidatePath("/chat", "layout");
-  if (leaving) redirect("/chat");
+  if (leaving) redirect(formData.get("back") === "/panel/chat" ? "/panel/chat" : "/chat");
 }
 
 export async function updateChannel(formData: FormData) {

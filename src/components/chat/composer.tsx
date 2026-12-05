@@ -1,10 +1,22 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
-import { postMessage } from "@/actions/chat";
+import { findTasks, postMessage } from "@/actions/chat";
+import type { TaskSuggestion } from "@/lib/chat";
+
+const STATUS_DOT: Record<string, string> = {
+  backlog: "bg-stone-300",
+  todo: "bg-sky-400",
+  in_progress: "bg-amber-400",
+  in_review: "bg-violet-400",
+  done: "bg-emerald-500",
+};
+
+type Option = { id: string; insert: string; label: React.ReactNode };
 
 /**
- * The message box: Enter sends, Shift+Enter adds a line. Typing "@" offers teammates.
+ * The message box: Enter sends, Shift+Enter adds a line. Typing "@" offers teammates; a task key
+ * ("IWQA", "iwqa-3") or "#" and words from a title offers tasks, with their titles to pick from.
  */
 export function Composer({
   channelId,
@@ -44,16 +56,53 @@ export function Composer({
   const caret = box.current?.selectionStart ?? text.length;
   const word = /(^|\s)@([\p{L}\p{N}._-]*)$/u.exec(text.slice(0, caret));
   const query = word?.[2].toLowerCase() ?? null;
-  const options =
+  // "IWQA-3", "iwqa-3" or "#firewall ipv6" just before the caret → suggest tasks
+  const taskQuery =
     query === null
-      ? []
-      : [
-          ...people.filter((p) => p.name.toLowerCase().split(" ").some((w) => w.startsWith(query))).map((p) => ({ label: p.name, insert: p.name.split(" ")[0] })),
-          ...("here".startsWith(query) ? [{ label: "here (everyone)", insert: "here" }] : []),
-        ].slice(0, 6);
+      ? (/(?:^|\s)(#[\p{L}\p{N}][^#\n]{0,40}|[A-Z][A-Z0-9]{1,9}(?:-\d{0,6})?|[A-Za-z][A-Za-z0-9]{1,9}-\d{0,6})$/u.exec(text.slice(0, caret))?.[1] ?? null)
+      : null;
+  const [found, setFound] = useState<{ q: string; items: TaskSuggestion[] }>({ q: "", items: [] });
+  useEffect(() => {
+    if (!taskQuery) return;
+    let live = true;
+    const t = setTimeout(() => {
+      findTasks(taskQuery)
+        .then((items) => live && setFound({ q: taskQuery, items }))
+        .catch(() => {});
+    }, 150);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [taskQuery]);
+
+  const options: Option[] =
+    query !== null
+      ? [
+          ...people
+            .filter((p) => p.name.toLowerCase().split(" ").some((w) => w.startsWith(query)))
+            .map((p) => ({ id: p.id, label: p.name, insert: `@${p.name.split(" ")[0]}` })),
+          ...("here".startsWith(query) ? [{ id: "here", label: "here (everyone)", insert: "@here" }] : []),
+        ].slice(0, 6)
+      : taskQuery && found.q === taskQuery
+        ? found.items.map((t) => ({
+            id: t.key,
+            insert: t.key,
+            label: (
+              <span className="flex min-w-0 items-center gap-2">
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[t.status] ?? "bg-stone-300"}`} />
+                <span className="shrink-0 font-mono text-xs text-stone-800">{t.key}</span>
+                <span className={`truncate ${t.status === "done" ? "text-stone-400 line-through" : "text-stone-600"}`}>{t.title}</span>
+              </span>
+            ),
+          }))
+        : [];
 
   function choose(insert: string) {
-    const before = text.slice(0, caret).replace(/@[\p{L}\p{N}._-]*$/u, `@${insert} `);
+    // swap the word being typed (the @mention or the task text) for the pick
+    const head = text.slice(0, caret);
+    const typed = query !== null ? (/@[\p{L}\p{N}._-]*$/u.exec(head)?.[0].length ?? 0) : (taskQuery?.length ?? 0);
+    const before = `${head.slice(0, head.length - typed)}${insert} `;
     const next = before + text.slice(caret);
     setText(next);
     setPick(0);
@@ -68,9 +117,9 @@ export function Composer({
       <input type="hidden" name="channelId" value={channelId} />
       {parentId && <input type="hidden" name="parentId" value={parentId} />}
       {options.length > 0 && (
-        <ul className="absolute bottom-full left-0 mb-1 w-64 overflow-hidden rounded-md border border-stone-200 bg-white py-1 text-sm shadow-lg" role="listbox">
+        <ul className={`absolute bottom-full left-0 mb-1 ${query === null ? "w-[26rem]" : "w-64"} max-w-full overflow-hidden rounded-md border border-stone-200 bg-white py-1 text-sm shadow-lg`} role="listbox">
           {options.map((o, i) => (
-            <li key={o.label}>
+            <li key={o.id}>
               <button
                 type="button"
                 onMouseDown={(e) => (e.preventDefault(), choose(o.insert))}
