@@ -1,12 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull, lte, ne } from "drizzle-orm";
+import { redirect } from "next/navigation";
+import { and, eq, isNull, lte } from "drizzle-orm";
 import { z } from "zod";
 import { db, homeVisits, tasks, todos } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { todayISO } from "@/lib/constants";
 import { patchTask } from "@/lib/task-service";
+import { checkStatusChange, openTask } from "@/lib/task-graph";
 import { weekStart } from "@/lib/my-work";
 
 const id = z.string().uuid();
@@ -24,7 +26,12 @@ export async function nextUpAction(formData: FormData) {
   const what = z.enum(["start", "done", "tomorrow"]).parse(formData.get("do"));
   if (kind === "task") {
     if (what === "start") await patchTask(itemId, { status: "in_progress" }, user.id);
-    else if (what === "done") await patchTask(itemId, { status: "done" }, user.id);
+    else if (what === "done") {
+      // a task with open sub-tasks can't be completed yet: show why on its page
+      const err = await checkStatusChange(itemId, "done");
+      if (err) redirect(`/tasks/${itemId}?notice=${encodeURIComponent(err)}`);
+      await patchTask(itemId, { status: "done" }, user.id);
+    }
     else await patchTask(itemId, { dueDate: todayISO(1) }, user.id);
     revalidatePath(`/tasks/${itemId}`);
   } else {
@@ -46,7 +53,7 @@ export async function carryOverToTomorrow() {
   const due = await db
     .select({ id: tasks.id })
     .from(tasks)
-    .where(and(eq(tasks.assigneeId, user.id), ne(tasks.status, "done"), lte(tasks.dueDate, today)));
+    .where(and(eq(tasks.assigneeId, user.id), openTask(), lte(tasks.dueDate, today)));
   for (const t of due) await patchTask(t.id, { dueDate: todayISO(1) }, user.id);
   refresh();
 }

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { eq, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { tasks } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { queryTasks } from "@/lib/tasks-query";
@@ -27,6 +27,7 @@ import { TaskList } from "@/components/task-list";
 import { TodoQuickAdd } from "@/components/todo-quick-add";
 import { waitingAge } from "@/components/waiting-chip";
 import type { CalItem } from "@/lib/calendar";
+import { openTask } from "@/lib/task-graph";
 
 export const metadata = { title: "My work" };
 
@@ -48,7 +49,7 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const dow = fromISO(today).getDay();
 
   const visit = await recordVisit(user.id);
-  const mine = await queryTasks([eq(tasks.assigneeId, user.id), ne(tasks.status, "done")]);
+  const mine = await queryTasks([eq(tasks.assigneeId, user.id), openTask()]);
   const showWeek = dow >= 1 && dow <= 3 && visit.weekDismissed !== monday;
   const [waiting, next, day, wrap, needs, lists, lastWeek, week] = await Promise.all([
     getWaitingOnMe(user.id),

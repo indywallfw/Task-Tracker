@@ -6,6 +6,7 @@ import { queryTasks, type TaskCard } from "./tasks-query";
 import { getCalendarItems, type CalItem } from "./calendar";
 import { productsOf } from "./automations";
 import { addDays, fromISO } from "./recurrence";
+import { openTask } from "@/lib/task-graph";
 
 /**
  * Data for the My work overview: it goes from the big picture (launch and team pulse) to what
@@ -88,13 +89,13 @@ export async function getPulse(userId: string, today: string) {
     })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
-    .where(and(ne(tasks.status, "done"), productIds.length ? inArray(projects.productId, productIds) : undefined));
+    .where(and(openTask(), productIds.length ? inArray(projects.productId, productIds) : undefined));
   return { items, inProgress: team?.inProgress ?? 0, blocked: team?.blocked ?? 0 };
 }
 
 /** Tasks other people are blocked on until this person does something, longest wait first. */
 export async function getWaitingOnMe(userId: string) {
-  const rows = await queryTasks([eq(tasks.waitingOnId, userId), ne(tasks.status, "done")]);
+  const rows = await queryTasks([eq(tasks.waitingOnId, userId), openTask()]);
   return rows.sort((a, b) => (a.waitingSince?.getTime() ?? 0) - (b.waitingSince?.getTime() ?? 0));
 }
 
@@ -241,7 +242,7 @@ export async function getNeedsYou(userId: string, since: Date, today: string): P
       .from(tasks)
       .innerJoin(projects, eq(projects.id, tasks.projectId))
       .leftJoin(users, eq(users.id, tasks.creatorId))
-      .where(and(eq(tasks.assigneeId, userId), ne(tasks.status, "done"), gte(tasks.createdAt, since), or(isNull(tasks.creatorId), ne(tasks.creatorId, userId))))
+      .where(and(eq(tasks.assigneeId, userId), openTask(), gte(tasks.createdAt, since), or(isNull(tasks.creatorId), ne(tasks.creatorId, userId))))
       .orderBy(desc(tasks.createdAt))
       .limit(10),
     db

@@ -1,9 +1,10 @@
 import "server-only";
-import { and, eq, gte, isNotNull, isNull, lt, lte, ne, or } from "drizzle-orm";
+import { and, eq, gte, isNotNull, isNull, lt, lte, or } from "drizzle-orm";
 import { db, events, tasks, todos } from "@/db";
 import { queryTasks } from "./tasks-query";
 import { addDays, fromISO, isRecurrence, occurrencesBetween, toISO } from "./recurrence";
 import { GoogleError, getGoogleAccount, listGoogleEvents } from "./google";
+import { openTask } from "@/lib/task-graph";
 
 // Times are shown in the server's time zone (set TZ when deploying), the same
 // zone todayISO() uses for due dates.
@@ -58,7 +59,7 @@ export async function getCalendarItems(
       .select()
       .from(todos)
       .where(and(eq(todos.userId, userId), isNull(todos.parentId), gte(todos.dueDate, from), lte(todos.dueDate, to))),
-    queryTasks([eq(tasks.assigneeId, userId), ne(tasks.status, "done"), gte(tasks.dueDate, from), lte(tasks.dueDate, to)]),
+    queryTasks([eq(tasks.assigneeId, userId), openTask(), gte(tasks.dueDate, from), lte(tasks.dueDate, to)]),
     getGoogleAccount(userId).then(async (a) => {
       if (!a) return { list: [], error: null };
       try {

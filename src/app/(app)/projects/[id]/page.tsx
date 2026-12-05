@@ -1,17 +1,17 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, eq, inArray, ne, or, type SQL } from "drizzle-orm";
+import { and, eq, inArray, or, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db, products, projects, tasks } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { getActiveUsers } from "@/lib/data";
-import { assigneeFilter, queryTasks, titleFilter } from "@/lib/tasks-query";
+import { assigneeFilter, queryTasks, titleFilter, topLevel } from "@/lib/tasks-query";
 import { STATUSES } from "@/lib/constants";
 import { PROJECT_STATUSES } from "@/lib/project-meta";
 import { getActiveProducts } from "@/lib/products";
 import { setProjectProduct, setProjectSprintTracker, setProjectStatus, updateProjectText } from "@/actions/products";
 import { Avatar } from "@/components/avatar";
-import { DueDate, PriorityText, StatusPill } from "@/components/task-bits";
+import { BlockedChip, DueDate, PriorityText, StatusPill } from "@/components/task-bits";
 import type { TaskCard } from "@/lib/tasks-query";
 import { WaitingChip } from "@/components/waiting-chip";
 import { AutoSubmitSelect, SubmitOnBlurTextarea } from "@/components/auto-submit";
@@ -22,6 +22,7 @@ import { releaseOptions } from "@/components/pipeline-tab";
 import { setProjectDefaultAssignee } from "@/actions/releases";
 import { TaskTable, parseSort } from "@/components/task-table";
 import { QuickAddTask } from "@/components/quick-add-task";
+import { openTask } from "@/lib/task-graph";
 
 const PLAN_HINT = ["Approach, milestones, scope, risks…", "", "1. Discovery", "2. Build", "3. Launch"].join("\n");
 
@@ -57,10 +58,12 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
     eq(tasks.projectId, id),
     // the overview shows what is moving: work in progress, and urgent/high priority (P0/P1) work
     view === "overview"
-      ? and(ne(tasks.status, "done"), or(eq(tasks.status, "in_progress"), inArray(tasks.priority, ["urgent", "high"])))
+      ? and(openTask(), or(eq(tasks.status, "in_progress"), inArray(tasks.priority, ["urgent", "high"])))
       : undefined,
     assigneeFilter(assignee, user.id),
     titleFilter(q),
+    // sub-tasks show under their parent, except in the by-person overview, someone's work or a search
+    view === "overview" || assignee || q ? undefined : topLevel(),
   ].filter(Boolean) as SQL[];
   const [rows, people, productList, product, versions] = await Promise.all([
     queryTasks(where),
@@ -403,6 +406,7 @@ function PersonTasks({ name, tasks: list }: { name: string; tasks: TaskCard[] })
               </span>
               <span className="min-w-0 flex-1 truncate">{t.title}</span>
               <span className="flex shrink-0 items-center gap-2">
+                <BlockedChip status={t.status} count={t.blockingCount} reason={t.blockedReason} />
                 <WaitingChip name={t.waitingOnName} reason={t.waitingFor} since={t.waitingSince} />
                 <span className="hidden sm:inline">
                   <StatusPill status={t.status} />

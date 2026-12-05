@@ -1,9 +1,10 @@
 import "server-only";
-import { and, asc, eq, isNotNull, lt, ne, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, lt, sql } from "drizzle-orm";
 import { db, productMembers, projects, sprints, tasks } from "@/db";
 import { todayISO } from "./constants";
 import { claimOnce, notifyUsers } from "./push";
 import { syncSprintTodos } from "./sprint-todos";
+import { openTask } from "@/lib/task-graph";
 
 /**
  * Housekeeping run by the every-minute cron (each job is cheap when there's nothing to do):
@@ -58,7 +59,7 @@ export async function rollOverSprints() {
     const moved = await db
       .update(tasks)
       .set({ sprintId: next.id })
-      .where(and(eq(tasks.sprintId, s.id), ne(tasks.status, "done")))
+      .where(and(eq(tasks.sprintId, s.id), openTask()))
       .returning({ id: tasks.id });
     await db.update(sprints).set({ status: "completed" }).where(eq(sprints.id, s.id));
     await db.update(sprints).set({ status: "active" }).where(eq(sprints.id, next.id));

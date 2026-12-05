@@ -23,6 +23,8 @@ export const taskStatusEnum = pgEnum("task_status", [
   "in_progress",
   "in_review",
   "done",
+  // no longer relevant: things moved on since it was created (closed, but not counted as completed)
+  "stale",
 ]);
 export const priorityEnum = pgEnum("priority", [
   "none",
@@ -271,6 +273,8 @@ export const tasks = pgTable(
   "tasks",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    // set on a sub-task: the task it belongs to (one level only)
+    parentId: uuid("parent_id").references((): AnyPgColumn => tasks.id, { onDelete: "cascade" }),
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
@@ -282,6 +286,17 @@ export const tasks = pgTable(
     assigneeId: uuid("assignee_id").references(() => users.id, { onDelete: "set null" }),
     creatorId: uuid("creator_id").references(() => users.id, { onDelete: "set null" }),
     dueDate: date("due_date"),
+    startDate: date("start_date"),
+    // rough hours of work: planned, and spent so far
+    estimateHours: doublePrecision("estimate_hours"),
+    actualHours: doublePrecision("actual_hours"),
+    // blocked by something outside the team (a client, vendor, decision); "" = not
+    blockedReason: text("blocked_reason").notNull().default(""),
+    blockedSince: timestamp("blocked_since", { withTimezone: true }),
+    // why the task went stale
+    staleReason: text("stale_reason").notNull().default(""),
+    // a duplicate merged into another task (it's closed as stale and points there)
+    mergedIntoId: uuid("merged_into_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
     // ordering inside a kanban column
     position: doublePrecision("position").notNull().default(0),
     sprintId: uuid("sprint_id").references(() => sprints.id, { onDelete: "set null" }),
@@ -310,7 +325,39 @@ export const tasks = pgTable(
     index("tasks_sprint_idx").on(t.sprintId),
     index("tasks_release_idx").on(t.releaseId),
     index("tasks_waiting_on_idx").on(t.waitingOnId),
+    index("tasks_parent_idx").on(t.parentId),
   ],
+);
+
+/** Task taskId can't start until dependsOnId is completed (or stale). Can cross projects. */
+export const taskDependencies = pgTable(
+  "task_dependencies",
+  {
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    dependsOnId: uuid("depends_on_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.dependsOnId] }), index("task_dependencies_depends_on_idx").on(t.dependsOnId)],
+);
+
+/** People working on a task besides its owner (the assignee). */
+export const taskContributors = pgTable(
+  "task_contributors",
+  {
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.userId] }), index("task_contributors_user_idx").on(t.userId)],
 );
 
 /** My work bookkeeping per person: visits (for "since your last visit") and the weekly card. */

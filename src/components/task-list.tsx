@@ -1,8 +1,8 @@
 import Link from "next/link";
 import type { TaskCard } from "@/lib/tasks-query";
-import { STATUSES } from "@/lib/constants";
+import { STATUSES, isClosed } from "@/lib/constants";
 import { Avatar } from "./avatar";
-import { DueDate, PriorityText, StatusPill } from "./task-bits";
+import { BlockedChip, DueDate, PriorityText, StatusPill } from "./task-bits";
 
 export function TaskList({
   tasks,
@@ -30,7 +30,7 @@ export function TaskList({
             {t.projectKey}-{t.number}
           </span>
           {/* phones: title gets its own first line, details go underneath */}
-          <span className={`order-first min-w-0 basis-full truncate sm:order-none sm:basis-auto sm:flex-1 ${t.status === "done" ? "text-stone-400 line-through" : ""}`}>
+          <span className={`order-first min-w-0 basis-full truncate sm:order-none sm:basis-auto sm:flex-1 ${isClosed(t.status) ? "text-stone-400 line-through" : ""}`}>
             {t.title}
           </span>
           {showProject && <span className="hidden text-xs text-stone-500 md:inline">{t.projectName}</span>}
@@ -38,10 +38,11 @@ export function TaskList({
             <PriorityText priority={t.priority} />
           </span>
           <span className="sm:w-28 sm:text-right">
-            <DueDate date={t.dueDate} done={t.status === "done"} />
+            <DueDate date={t.dueDate} done={isClosed(t.status)} />
           </span>
-          <span className="sm:w-28">
+          <span className="flex flex-wrap items-center gap-1.5 sm:w-36">
             <StatusPill status={t.status} />
+            <BlockedChip status={t.status} count={t.blockingCount} reason={t.blockedReason} />
           </span>
           <span className="ml-auto w-6 sm:ml-0">
             <Avatar name={t.assigneeName} />

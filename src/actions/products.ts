@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, eq, inArray, isNull, max, ne } from "drizzle-orm";
+import { and, eq, inArray, isNull, max } from "drizzle-orm";
 import { z } from "zod";
 import { db, docs, productMembers, products, projects, sprints, tasks, todos } from "@/db";
 import { requireAdmin, requireUser } from "@/lib/auth";
@@ -13,6 +13,7 @@ import { insertTask } from "@/lib/task-service";
 import { syncSprintTodos, syncTaskTodos } from "@/lib/sprint-todos";
 import { notifyAssigned } from "@/lib/task-notify";
 import type { FormState } from "./auth";
+import { openTask } from "@/lib/task-graph";
 
 const id = z.uuid();
 const optionalId = z
@@ -230,7 +231,7 @@ export async function setSprintStatus(formData: FormData) {
   const [s] = await db.update(sprints).set({ status }).where(eq(sprints.id, sprintId)).returning({ productId: sprints.productId });
   const inSprint = (await db.select({ id: tasks.id }).from(tasks).where(eq(tasks.sprintId, sprintId))).map((r) => r.id);
   if (status === "completed") {
-    await db.update(tasks).set({ sprintId: null }).where(and(eq(tasks.sprintId, sprintId), ne(tasks.status, "done")));
+    await db.update(tasks).set({ sprintId: null }).where(and(eq(tasks.sprintId, sprintId), openTask()));
   }
   await syncTaskTodos(inSprint);
   refresh(s?.productId);

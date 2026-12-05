@@ -17,6 +17,7 @@ import {
 import { ActionForm } from "./action-form";
 import { ConfirmButton } from "./confirm-button";
 import { Kanban, type BoardOrder } from "./kanban";
+import { openTask } from "@/lib/task-graph";
 
 /** Next patch version: 1.0.16 -> 1.0.17, 2.0.0 -> 2.0.1; anything else gets ".1". */
 function bump(v: string) {
@@ -49,7 +50,7 @@ export async function PipelineTab({
         queryTasks([eq(tasks.releaseId, active.id)]),
         queryTasks([
           eq(projects.productId, productId),
-          ne(tasks.status, "done"),
+          openTask(),
           or(isNull(tasks.releaseId), ne(tasks.releaseId, active.id))!,
           eq(projects.archived, false),
         ]),

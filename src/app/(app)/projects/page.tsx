@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { and, asc, count, eq, ne } from "drizzle-orm";
+import { and, asc, count, eq } from "drizzle-orm";
 import { db, projects, tasks } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { createProject, setProjectArchived } from "@/actions/tasks";
 import { ActionForm } from "@/components/action-form";
 import { PageHeader } from "@/components/page-header";
+import { openTask } from "@/lib/task-graph";
 
 export const metadata = { title: "Projects" };
 
@@ -20,7 +21,7 @@ export default async function ProjectsPage() {
       open: count(tasks.id),
     })
     .from(projects)
-    .leftJoin(tasks, and(eq(tasks.projectId, projects.id), ne(tasks.status, "done")))
+    .leftJoin(tasks, and(eq(tasks.projectId, projects.id), openTask()))
     .groupBy(projects.id)
     .orderBy(asc(projects.archived), asc(projects.name));
 

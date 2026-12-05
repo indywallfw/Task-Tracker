@@ -2,11 +2,16 @@
 
 export const STATUSES = [
   { value: "backlog", label: "Backlog", dot: "bg-stone-300" },
-  { value: "todo", label: "To do", dot: "bg-sky-400" },
+  { value: "todo", label: "Not started", dot: "bg-sky-400" },
   { value: "in_progress", label: "In progress", dot: "bg-amber-400" },
   { value: "in_review", label: "In review", dot: "bg-violet-400" },
-  { value: "done", label: "Done", dot: "bg-emerald-500" },
+  { value: "done", label: "Completed", dot: "bg-emerald-500" },
+  { value: "stale", label: "Stale", dot: "bg-stone-400" },
 ] as const;
+
+/** Statuses that close a task: completed, or stale (no longer relevant). Neither blocks anything. */
+export const CLOSED_STATUSES = ["done", "stale"] as const;
+export const isClosed = (s: string) => s === "done" || s === "stale";
 
 export const PRIORITIES = [
   { value: "none", label: "No priority", className: "text-stone-400" },

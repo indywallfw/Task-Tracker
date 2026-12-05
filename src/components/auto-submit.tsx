@@ -23,3 +23,21 @@ export function SubmitOnBlurTextarea(props: ComponentProps<"textarea">) {
 export function AutoSubmitInput(props: ComponentProps<"input">) {
   return <input {...props} onChange={(e) => e.currentTarget.form?.requestSubmit()} />;
 }
+
+/** An <input> (e.g. hours) that submits its form when it loses focus with a changed value. */
+export function SubmitOnBlurInput(props: ComponentProps<"input">) {
+  return (
+    <input
+      {...props}
+      onBlur={(e) => {
+        if (e.currentTarget.value !== e.currentTarget.defaultValue) e.currentTarget.form?.requestSubmit();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { eq, isNull, ne, type SQL } from "drizzle-orm";
+import { eq, isNull, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { projects, tasks } from "@/db";
 import type { Product } from "@/db";
@@ -15,7 +15,7 @@ import {
   getProductSprints,
   getUnassignedProjects,
 } from "@/lib/products";
-import { assigneeFilter, queryTasks, titleFilter, type TaskCard } from "@/lib/tasks-query";
+import { assigneeFilter, queryTasks, titleFilter, topLevel, type TaskCard } from "@/lib/tasks-query";
 import { STATUSES, formatDate } from "@/lib/constants";
 import { PROJECT_STATUSES, projectStatus } from "@/lib/project-meta";
 import { PRODUCT_TEMPLATES } from "@/lib/product-templates";
@@ -50,6 +50,7 @@ import { PipelineTab } from "@/components/pipeline-tab";
 import { getReleases, releaseLabel } from "@/lib/releases";
 import { PageHeader } from "@/components/page-header";
 import { TaskTable, parseSort } from "@/components/task-table";
+import { openTask } from "@/lib/task-graph";
 
 const TABS = [
   ["overview", "Overview"],
@@ -411,11 +412,13 @@ async function TasksTab({
   const where = [
     eq(projects.productId, productId),
     // a released version lists all its tasks, done ones too
-    showAll || release?.status === "launched" ? undefined : ne(tasks.status, "done"),
+    showAll || release?.status === "launched" ? undefined : openTask(),
     version === "none" ? isNull(tasks.releaseId) : release ? eq(tasks.releaseId, release.id) : undefined,
     project ? eq(tasks.projectId, project) : undefined,
     assigneeFilter(assignee, userId),
     titleFilter(q),
+    // sub-tasks show under their parent, unless looking for someone's work or searching
+    assignee || q ? undefined : topLevel(),
   ].filter(Boolean) as SQL[];
   const [rows, people, projectRows] = await Promise.all([queryTasks(where), getActiveUsers(), getProductProjects(productId)]);
 
@@ -489,7 +492,7 @@ async function SprintsTab({ productId, selected, plan }: { productId: string; se
         queryTasks([eq(tasks.sprintId, current.id)]),
         current.status === "completed"
           ? Promise.resolve([] as TaskCard[])
-          : queryTasks([eq(projects.productId, productId), ne(tasks.status, "done"), isNull(tasks.sprintId)]),
+          : queryTasks([eq(projects.productId, productId), openTask(), isNull(tasks.sprintId)]),
       ])
     : [[], []];
 
@@ -697,7 +700,7 @@ function SprintDetail({
           <summary className="cursor-pointer text-sm text-stone-500">Take tasks out of this sprint</summary>
           <ul className="mt-2 space-y-1">
             {sprintTasks
-              .filter((t) => t.status !== "done")
+              .filter((t) => t.status !== "done" && t.status !== "stale")
               .map((t) => (
                 <li key={t.id} className="flex items-center gap-2 text-sm">
                   <span className="font-mono text-xs text-stone-400">

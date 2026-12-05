@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { and, eq, gte, isNotNull, ne } from "drizzle-orm";
+import { and, eq, gte, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { db, tasks, todos } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -16,6 +16,7 @@ import { TodoGroup, TodoNavLink } from "@/components/todo-item";
 import { TodoQuickAdd } from "@/components/todo-quick-add";
 import { NotifyPrompt } from "@/components/notify-prompt";
 import { MobileToggle } from "@/components/mobile-toggle";
+import { openTask } from "@/lib/task-graph";
 
 type View =
   | { kind: "today" }
@@ -62,7 +63,7 @@ export default async function TodosPage({ params }: PageProps<"/todos/[[...view]
     const [due, doneToday, teamTasks] = await Promise.all([
       queryTodos(user.id, [f.open(), f.dueBy(today)]),
       queryTodos(user.id, [f.done(), gte(todos.completedAt, new Date(`${today}T00:00:00`))]),
-      queryTasks([eq(tasks.assigneeId, user.id), ne(tasks.status, "done"), isNotNull(tasks.dueDate)]).then((r) =>
+      queryTasks([eq(tasks.assigneeId, user.id), openTask(), isNotNull(tasks.dueDate)]).then((r) =>
         r.filter((t) => t.dueDate! <= today),
       ),
     ]);

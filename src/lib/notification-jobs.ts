@@ -1,11 +1,12 @@
 import "server-only";
-import { and, eq, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db, notificationLog, notificationSettings, projects, pushSubscriptions, tasks, todos } from "@/db";
 import { todayISO } from "@/lib/constants";
 import { formatTime } from "@/lib/todo-meta";
 import { claimOnce, DEFAULT_SETTINGS, notifyUsers, pushReady } from "@/lib/push";
 import { pipelineHealth } from "@/lib/releases";
 import { productsOf } from "@/lib/automations";
+import { openTask } from "@/lib/task-graph";
 
 /**
  * Run every minute by Cloud Scheduler (POST /api/cron/notify):
@@ -102,7 +103,7 @@ async function sendSummaries(now: Date, userIds: string[], pref: (u: string) => 
       .where(
         and(
           eq(tasks.assigneeId, userId),
-          ne(tasks.status, "done"),
+          openTask(),
           lte(tasks.dueDate, today),
           // tasks already mirrored as sprint to-dos are counted there
           sql`not exists (select 1 from ${todos} where ${todos.taskId} = ${tasks.id} and ${todos.userId} = ${userId})`,

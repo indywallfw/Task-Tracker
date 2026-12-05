@@ -8,7 +8,8 @@ import { WaitingChip } from "./waiting-chip";
 import { PRIORITIES } from "@/lib/constants";
 import { positionBetween } from "@/lib/position";
 import { Avatar } from "./avatar";
-import { DueDate, PriorityText } from "./task-bits";
+import { BlockedChip, DueDate, Hours, PriorityText, SubtaskCount } from "./task-bits";
+import { isClosed } from "@/lib/constants";
 
 type Status = { value: string; label: string; dot: string };
 /** One board per value of `field`, in the order given; tasks with no value go in a last board. */
@@ -74,6 +75,12 @@ export function Kanban({
       position = positionBetween(last, undefined);
     }
     const groupChange = groups && group !== groupOf(moving) ? { field: groups.field, value: group } : undefined;
+    // going stale needs a reason
+    let staleReason: string | undefined;
+    if (status === "stale" && moving.status !== "stale") {
+      staleReason = window.prompt(`Why is ${moving.projectKey}-${moving.number} no longer relevant?`)?.trim();
+      if (!staleReason) return;
+    }
     setItems((all) =>
       all.map((t) =>
         t.id === id
@@ -88,7 +95,14 @@ export function Kanban({
           : t,
       ),
     );
-    startTransition(() => moveTask(id, status, position, groupChange));
+    startTransition(async () => {
+      const r = await moveTask(id, status, position, groupChange, staleReason);
+      if (r?.error) {
+        // not allowed (e.g. completing a task with open sub-tasks): put the card back
+        setItems((all) => all.map((t) => (t.id === id ? moving : t)));
+        window.alert(r.error);
+      }
+    });
   }
 
   const board = (group: string) => (
@@ -129,7 +143,7 @@ export function Kanban({
                   }}
                   className={`card cursor-grab p-3 shadow-sm active:cursor-grabbing ${dragId === t.id ? "opacity-40" : ""}`}
                 >
-                  <Link href={`/tasks/${t.id}`} className="block text-sm leading-snug hover:underline">
+                  <Link href={`/tasks/${t.id}`} className={`block text-sm leading-snug hover:underline ${t.status === "stale" ? "text-stone-400 line-through" : ""}`}>
                     {t.title}
                   </Link>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -150,8 +164,11 @@ export function Kanban({
                         v{t.version}
                       </span>
                     )}
-                    <DueDate date={t.dueDate} done={t.status === "done"} />
-                    {t.status !== "done" && <WaitingChip name={t.waitingOnName} reason={t.waitingFor} since={t.waitingSince} />}
+                    <SubtaskCount total={t.subtaskCount} open={t.subtaskOpen} />
+                    <Hours value={t.estimateHours} />
+                    <DueDate date={t.dueDate} done={isClosed(t.status)} />
+                    <BlockedChip status={t.status} count={t.blockingCount} reason={t.blockedReason} />
+                    {!isClosed(t.status) && <WaitingChip name={t.waitingOnName} reason={t.waitingFor} since={t.waitingSince} />}
                     <span className="ml-auto">
                       <Avatar name={t.assigneeName} />
                     </span>
@@ -175,7 +192,7 @@ export function Kanban({
       {all.map((g) => {
         const count = items.filter((t) => groupOf(t) === g).length;
         if (g === NONE && count === 0) return null;
-        const open = items.filter((t) => groupOf(t) === g && t.status !== "done").length;
+        const open = items.filter((t) => groupOf(t) === g && !isClosed(t.status)).length;
         return (
           <details
             key={g || "none"}

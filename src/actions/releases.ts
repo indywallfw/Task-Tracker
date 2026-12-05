@@ -7,6 +7,7 @@ import { db, products, projects, releases, tasks } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { checkGates, writeReleaseNotes } from "@/lib/releases";
 import type { FormState } from "./auth";
+import { openTask } from "@/lib/task-graph";
 
 const id = z.uuid();
 const version = z.string().trim().min(1, "Give the version a number, e.g. 1.0.16").max(40);
@@ -92,7 +93,7 @@ export async function launchRelease(formData: FormData) {
   const open = await db
     .select({ id: tasks.id })
     .from(tasks)
-    .where(and(eq(tasks.releaseId, r.id), ne(tasks.status, "done")));
+    .where(and(eq(tasks.releaseId, r.id), openTask()));
   if (open.length) {
     const ids = open.map((t) => t.id);
     if (carry === "next" && nextVersion) {

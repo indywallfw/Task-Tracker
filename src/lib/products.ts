@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, count, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { db, docs, productMembers, products, projects, sprints, tasks, users } from "@/db";
+import { openTask } from "@/lib/task-graph";
 
 export async function getActiveProducts() {
   return db
@@ -23,7 +24,7 @@ export async function getProductCards() {
       .select({ productId: projects.productId, open: count() })
       .from(tasks)
       .innerJoin(projects, eq(projects.id, tasks.projectId))
-      .where(ne(tasks.status, "done"))
+      .where(openTask())
       .groupBy(projects.productId),
     db.select({ productId: productMembers.productId, n: count() }).from(productMembers).groupBy(productMembers.productId),
   ]);

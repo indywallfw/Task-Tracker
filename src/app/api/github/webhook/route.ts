@@ -74,11 +74,12 @@ export async function POST(request: Request) {
     const found = await findTasks(pr.title, pr.body, pr.head?.ref);
     for (const t of found) {
       if (action === "closed" && pr.merged) {
-        if (t.status !== "done") await patchTask(t.id, { status: "done" });
+        // a parent with open sub-tasks stays open; the note below still records the merge
+        if (t.status !== "done") await patchTask(t.id, { status: "done" }).catch(() => null);
         await note(t.id, `GitHub: PR #${pr.number} merged in ${repo}: ${pr.title}\n${pr.html_url}`);
         touched++;
       } else if ((action === "opened" || action === "reopened" || action === "ready_for_review") && !pr.draft) {
-        if (t.status !== "done" && t.status !== "in_review") await patchTask(t.id, { status: "in_review" });
+        if (t.status !== "done" && t.status !== "stale" && t.status !== "in_review") await patchTask(t.id, { status: "in_review" });
         await note(t.id, `GitHub: PR #${pr.number} ${action === "ready_for_review" ? "ready for review" : action} in ${repo}: ${pr.title}\n${pr.html_url}`);
         touched++;
       }

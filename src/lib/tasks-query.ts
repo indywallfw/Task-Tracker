@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, ilike, isNull, type SQL } from "drizzle-orm";
+import { and, asc, eq, ilike, isNull, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, projects, releases, tasks, users } from "@/db";
 
@@ -25,6 +25,16 @@ export type TaskCard = {
   waitingOnName: string | null;
   waitingFor: string;
   waitingSince: Date | null;
+  parentId: string | null;
+  // sub-tasks: all, and still open
+  subtaskCount: number;
+  subtaskOpen: number;
+  // tasks it depends on that aren't finished yet
+  blockingCount: number;
+  blockedReason: string;
+  staleReason: string;
+  estimateHours: number | null;
+  startDate: string | null;
 };
 
 const assignee = alias(users, "assignee");
@@ -54,6 +64,14 @@ export async function queryTasks(where: SQL[]): Promise<TaskCard[]> {
       waitingOnName: waitingOn.name,
       waitingFor: tasks.waitingFor,
       waitingSince: tasks.waitingSince,
+      parentId: tasks.parentId,
+      subtaskCount: sql<number>`(select count(*)::int from tasks st where st.parent_id = ${tasks.id})`,
+      subtaskOpen: sql<number>`(select count(*)::int from tasks st where st.parent_id = ${tasks.id} and st.status not in ('done', 'stale'))`,
+      blockingCount: sql<number>`(select count(*)::int from task_dependencies td join tasks bt on bt.id = td.depends_on_id where td.task_id = ${tasks.id} and bt.status not in ('done', 'stale'))`,
+      blockedReason: tasks.blockedReason,
+      staleReason: tasks.staleReason,
+      estimateHours: tasks.estimateHours,
+      startDate: tasks.startDate,
     })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
@@ -74,3 +92,6 @@ export function assigneeFilter(value: string | undefined, meId: string): SQL | u
 export function titleFilter(q: string | undefined): SQL | undefined {
   return q ? ilike(tasks.title, `%${q.replace(/[%_]/g, "\\$&")}%`) : undefined;
 }
+
+/** Only top-level tasks (sub-tasks show under their parent). */
+export const topLevel = () => isNull(tasks.parentId);

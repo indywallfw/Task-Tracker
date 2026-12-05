@@ -1,14 +1,14 @@
 import Link from "next/link";
 import type { TaskCard } from "@/lib/tasks-query";
-import { PRIORITIES, STATUSES } from "@/lib/constants";
+import { PRIORITIES, STATUSES, isClosed } from "@/lib/constants";
 import { Avatar } from "./avatar";
 import { WaitingChip } from "./waiting-chip";
-import { DueDate, PriorityText, StatusPill } from "./task-bits";
+import { BlockedChip, DueDate, Hours, PriorityText, StatusPill, SubtaskCount } from "./task-bits";
 
 /** Sort keys: built-in columns, or "f:<field>" for a project field. A leading "-" sorts descending. */
 export type Sort = { key: string; desc: boolean };
 
-const BUILT_IN = ["number", "title", "status", "priority", "due", "assignee", "version"];
+const BUILT_IN = ["number", "title", "status", "priority", "due", "estimate", "assignee", "version"];
 
 export function parseSort(raw: unknown, fields: string[]): Sort {
   const s = typeof raw === "string" ? raw : "";
@@ -35,6 +35,8 @@ function compare(a: TaskCard, b: TaskCard, key: string): number {
       return (priorityRank.get(a.priority) ?? 0) - (priorityRank.get(b.priority) ?? 0);
     case "due":
       return (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999");
+    case "estimate":
+      return (a.estimateHours ?? -1) - (b.estimateHours ?? -1);
     case "assignee":
       return text.compare(a.assigneeName ?? "￿", b.assigneeName ?? "￿");
     case "version":
@@ -100,6 +102,7 @@ export function TaskTable({
             <Th sort={sort} sortHref={sortHref} k="status" label="Status" />
             <Th sort={sort} sortHref={sortHref} k="priority" label="Priority" />
             <Th sort={sort} sortHref={sortHref} k="due" label="Due" />
+            <Th sort={sort} sortHref={sortHref} k="estimate" label="Est." />
             <Th sort={sort} sortHref={sortHref} k="assignee" label="Owner" />
             {withVersion && <Th sort={sort} sortHref={sortHref} k="version" label="Version" />}
             {fields.map((f) => (
@@ -119,15 +122,17 @@ export function TaskTable({
               <td className="px-3 py-2">
                 <Link
                   href={`/tasks/${t.id}`}
-                  className={`hover:underline ${t.status === "done" ? "text-stone-400 line-through" : "font-medium"}`}
+                  className={`hover:underline ${isClosed(t.status) ? "text-stone-400 line-through" : "font-medium"}`}
                 >
                   {t.title}
                 </Link>
-                {t.status !== "done" && t.waitingOnName && (
-                  <span className="ml-2 align-middle">
+                <span className="ml-2 inline-flex flex-wrap items-center gap-1.5 align-middle">
+                  <SubtaskCount total={t.subtaskCount} open={t.subtaskOpen} />
+                  <BlockedChip status={t.status} count={t.blockingCount} reason={t.blockedReason} />
+                  {!isClosed(t.status) && t.waitingOnName && (
                     <WaitingChip name={t.waitingOnName} reason={t.waitingFor} since={t.waitingSince} />
-                  </span>
-                )}
+                  )}
+                </span>
               </td>
               <td className="whitespace-nowrap px-3 py-2">
                 <StatusPill status={t.status} />
@@ -136,7 +141,10 @@ export function TaskTable({
                 <PriorityText priority={t.priority} />
               </td>
               <td className="whitespace-nowrap px-3 py-2">
-                <DueDate date={t.dueDate} done={t.status === "done"} />
+                <DueDate date={t.dueDate} done={isClosed(t.status)} />
+              </td>
+              <td className="whitespace-nowrap px-3 py-2">
+                <Hours value={t.estimateHours} />
               </td>
               <td className="px-3 py-2">{t.assigneeName && <Avatar name={t.assigneeName} />}</td>
               {withVersion && <td className="whitespace-nowrap px-3 py-2 text-xs text-stone-600">{t.version ?? ""}</td>}

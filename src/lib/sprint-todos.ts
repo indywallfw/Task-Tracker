@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, inArray, isNotNull, max, ne } from "drizzle-orm";
 import { db, projects, sprints, tasks, todos } from "@/db";
 import { checkGates } from "./releases";
+import { openTask } from "@/lib/task-graph";
 
 /**
  * Keeps sprint work and personal To-dos in step.
@@ -115,7 +116,7 @@ export async function syncAllSprintTodos() {
     .select({ id: tasks.id })
     .from(tasks)
     .innerJoin(sprints, eq(sprints.id, tasks.sprintId))
-    .where(and(ne(sprints.status, "completed"), isNotNull(tasks.assigneeId), ne(tasks.status, "done")));
+    .where(and(ne(sprints.status, "completed"), isNotNull(tasks.assigneeId), openTask()));
   await syncTaskTodos(rows.map((r) => r.id));
 }
 

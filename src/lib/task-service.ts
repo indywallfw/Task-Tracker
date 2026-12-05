@@ -4,6 +4,7 @@ import { db, projects, tasks } from "@/db";
 import type { Priority, TaskStatus } from "@/db/schema";
 import { syncTaskTodos } from "./sprint-todos";
 import { notifyAssigned } from "./task-notify";
+import { checkStatusChange, releaseDependents, statusColumns } from "./task-graph";
 
 /** Creates a task with the next per-project number. Shared by the UI and the MCP connector. */
 export async function insertTask(input: {
@@ -20,8 +21,18 @@ export async function insertTask(input: {
   sprintId?: string | null;
   releaseId?: string | null;
   stage?: string;
+  // makes it a sub-task of this task (same project; sub-tasks can't have their own)
+  parentId?: string | null;
+  startDate?: string | null;
+  estimateHours?: number | null;
 }) {
   const status = input.status ?? "todo";
+  if (input.parentId) {
+    const [parent] = await db.select({ parentId: tasks.parentId, projectId: tasks.projectId }).from(tasks).where(eq(tasks.id, input.parentId));
+    if (!parent) throw new Error("Parent task not found");
+    if (parent.parentId) throw new Error("A sub-task can't have its own sub-tasks.");
+    if (parent.projectId !== input.projectId) throw new Error("A sub-task must be in its parent's project.");
+  }
   const created = await db.transaction(async (tx) => {
     const [proj] = await tx
       .update(projects)
@@ -50,6 +61,9 @@ export async function insertTask(input: {
         sprintId: input.sprintId ?? null,
         releaseId: input.releaseId ?? null,
         stage: input.stage ?? "",
+        parentId: input.parentId ?? null,
+        startDate: input.startDate ?? null,
+        estimateHours: input.estimateHours ?? null,
         creatorId: input.creatorId,
         position: (pos?.p ?? 0) + 1000,
         completedAt: status === "done" ? new Date() : null,
@@ -73,21 +87,36 @@ export type TaskPatch = Partial<{
   properties: Record<string, string>;
   releaseId: string | null;
   stage: string;
+  startDate: string | null;
+  estimateHours: number | null;
+  actualHours: number | null;
+  // why it went stale (with status "stale")
+  staleReason: string;
 }>;
 
-/** actorId: who made the change, so a new owner hears about it (and the actor doesn't). */
+/**
+ * actorId: who made the change, so a new owner hears about it (and the actor doesn't).
+ * Throws if the status change isn't allowed (completing a task with open sub-tasks).
+ */
 export async function patchTask(id: string, patch: TaskPatch, actorId?: string) {
-  const [before] = patch.assigneeId !== undefined ? await db.select({ a: tasks.assigneeId }).from(tasks).where(eq(tasks.id, id)) : [];
-  const { properties, ...rest } = patch;
+  if (patch.status) {
+    const err = await checkStatusChange(id, patch.status);
+    if (err) throw new Error(err);
+  }
+  const [before] = await db.select({ a: tasks.assigneeId, status: tasks.status }).from(tasks).where(eq(tasks.id, id));
+  const { properties, staleReason, ...rest } = patch;
   const set: Record<string, unknown> = { ...rest };
   if (properties && Object.keys(properties).length) {
     const add = Object.fromEntries(Object.entries(properties).filter(([, v]) => v));
     const drop = Object.keys(properties).filter((k) => !properties[k]);
     set.properties = sql`(${tasks.properties} || ${JSON.stringify(add)}::jsonb) - ${drop}::text[]`;
   }
-  if (patch.status) set.completedAt = patch.status === "done" ? new Date() : null;
+  if (patch.status && patch.status !== before?.status) Object.assign(set, statusColumns(patch.status, staleReason));
+  // nothing to change here (e.g. only a blocker or contributors were updated elsewhere)
+  if (!Object.keys(set).length) return (await db.select().from(tasks).where(eq(tasks.id, id)))[0];
   const [t] = await db.update(tasks).set(set).where(eq(tasks.id, id)).returning();
   await syncTaskTodos([id]);
+  if (t && patch.status && patch.status !== before?.status && (t.status === "done" || t.status === "stale")) await releaseDependents([id], actorId);
   if (actorId && patch.assigneeId && patch.assigneeId !== before?.a) await notifyAssigned([id], actorId, "assigned");
   return t;
 }
