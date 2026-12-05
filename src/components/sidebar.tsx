@@ -26,6 +26,47 @@ function NavLink({ href, children }: { href: string; children: React.ReactNode }
   );
 }
 
+const ICONS: Record<string, string> = {
+  home: "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z",
+  todo: "M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9",
+  calendar: "M8 2v4M16 2v4M3 9h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+  leads: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
+  search: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3",
+  products: "M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8",
+  settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
+  panel: "M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM9 4v16",
+};
+
+function Icon({ name, className = "h-[18px] w-[18px]" }: { name: string; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={ICONS[name]} />
+    </svg>
+  );
+}
+
+/** A link in the collapsed menu: just its icon, with the name on hover. */
+function RailLink({ href, icon, label }: { href: string; icon: string; label: string }) {
+  const path = usePathname();
+  const active = href === "/" ? path === "/" : path === href || path.startsWith(href + "/");
+  return (
+    <Link
+      href={href}
+      aria-label={label}
+      title={label}
+      aria-current={active ? "page" : undefined}
+      className={`flex h-9 w-9 items-center justify-center rounded-md ${active ? "bg-brand text-on-brand" : "text-stone-600 hover:bg-stone-200/60 hover:text-stone-900"}`}
+    >
+      <Icon name={icon} />
+    </Link>
+  );
+}
+
+/** The menu's collapsed state on desktop, kept in a cookie so the server draws it the same way. */
+function saveCollapsed(collapsed: boolean) {
+  document.cookie = `sidebar=${collapsed ? "collapsed" : "open"}; path=/; max-age=31536000; samesite=lax`;
+}
+
 /**
  * Open/closed state of a sidebar panel, remembered in this browser. Read after mount so the
  * server render (which can't see it) and the first client render match.
@@ -291,7 +332,9 @@ export function Sidebar({
   products,
   docTree,
   pipelines,
+  collapsed: startCollapsed = false,
 }: {
+  collapsed?: boolean;
   user: CurrentUser;
   projects: { id: string; name: string; key: string; productId: string | null; sprintTracker: boolean }[];
   products: { id: string; name: string; pipelineClosed: boolean }[];
@@ -312,6 +355,24 @@ export function Sidebar({
     allDocs.filter((d) => d.productId === productId && docById.get(d.parentId ?? "")?.productId !== productId);
   // On phones the sidebar is a drawer behind the ☰ button; on md+ it is always shown.
   const [open, setOpen] = useState(false);
+  // On desktop the menu can fold down to a rail of icons (the toggle at its top, or Ctrl+B / ⌘B).
+  const [rail, setRail] = useState(startCollapsed);
+  const toggleRail = () =>
+    setRail((r) => {
+      saveCollapsed(!r);
+      return !r;
+    });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "b" || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest("input, textarea, select, [contenteditable=true], .ProseMirror")) return; // Ctrl+B is bold there
+      e.preventDefault();
+      toggleRail();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
@@ -356,11 +417,37 @@ export function Sidebar({
         <div className="fixed inset-0 z-40 bg-black/50 md:hidden" onClick={() => setOpen(false)} aria-hidden />
       )}
 
+      {rail && (
+        <aside className="sticky top-0 hidden h-screen w-14 shrink-0 flex-col items-center gap-1 border-r border-stone-200 bg-stone-100/60 py-3 md:flex" aria-label="Menu">
+          <button
+            type="button"
+            onClick={toggleRail}
+            className="mb-2 flex h-9 w-9 items-center justify-center rounded-md text-stone-500 hover:bg-stone-200/60 hover:text-stone-900"
+            aria-label="Expand menu"
+            title="Expand menu (Ctrl+B)"
+            aria-expanded={false}
+          >
+            <Icon name="panel" />
+          </button>
+          <Link href="/" className="mb-2" aria-label="IndypenDance home" title="IndypenDance">
+            <AppMark size={28} />
+          </Link>
+          <RailLink href="/" icon="home" label="My work" />
+          <RailLink href="/todos" icon="todo" label="To-dos" />
+          <RailLink href="/calendar" icon="calendar" label="Calendar" />
+          <RailLink href="/leads" icon="leads" label="Leads" />
+          <RailLink href="/search" icon="search" label="Search" />
+          <RailLink href="/products" icon="products" label="Products" />
+          <span className="flex-1" />
+          <RailLink href="/settings" icon="settings" label="Settings" />
+        </aside>
+      )}
+
     <aside
       id="app-sidebar"
       className={`fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col border-r border-stone-200 bg-stone-100 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-transform duration-200 md:sticky md:top-0 md:z-auto md:h-screen md:w-64 md:max-w-none md:translate-x-0 md:bg-stone-100/60 md:p-0 md:transition-none ${
         open ? "translate-x-0 shadow-xl" : "-translate-x-full"
-      }`}
+      } ${rail ? "md:hidden" : ""}`}
       // close the drawer when a link inside it is followed
       onClick={(e) => {
         if ((e.target as HTMLElement).closest("a")) setOpen(false);
@@ -381,6 +468,16 @@ export function Sidebar({
           aria-label="Close menu"
         >
           ✕
+        </button>
+        <button
+          type="button"
+          onClick={toggleRail}
+          className="-mr-1 hidden h-8 w-8 shrink-0 items-center justify-center rounded-md text-stone-500 hover:bg-stone-200/60 hover:text-stone-900 md:flex"
+          aria-label="Collapse menu"
+          title="Collapse menu (Ctrl+B)"
+          aria-expanded
+        >
+          <Icon name="panel" />
         </button>
       </div>
 

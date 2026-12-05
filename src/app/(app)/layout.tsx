@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { requireUser } from "@/lib/auth";
 import { getActiveProjects, getDocTree } from "@/lib/data";
 import { getActiveProducts } from "@/lib/products";
@@ -12,6 +13,7 @@ import { ChatDock } from "@/components/chat/chat-dock";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
+  const collapsed = (await cookies()).get("sidebar")?.value === "collapsed";
   const [projects, products, docTree, pipelines, pulse, chat] = await Promise.all([
     getActiveProjects(),
     getActiveProducts(),
@@ -23,7 +25,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
 
   return (
     <div className="min-h-screen md:flex">
-      <Sidebar user={user} projects={projects} products={products} docTree={docTree} pipelines={pipelines} />
+      <Sidebar collapsed={collapsed} user={user} projects={projects} products={products} docTree={docTree} pipelines={pipelines} />
       <main className="min-w-0 flex-1">
         <TopStrip pulse={pulse} chat={chat} />
         <div className="md:flex">
