@@ -4,9 +4,9 @@ import { alias } from "drizzle-orm/pg-core";
 import { channelMembers, channelReads, channels, db, messageReads, messages, projects, tasks, users } from "@/db";
 
 /**
- * Team chat: open channels with threads, and 1:1 direct messages (a channel of kind "dm"
- * whose two members are in channel_members). Everyone sees every channel (a small team);
- * new messages arrive by the page re-checking every few seconds.
+ * Team chat: channels with threads, and 1:1 direct messages (a channel of kind "dm").
+ * Both are members-only: you see a conversation only if channel_members lists you.
+ * New messages arrive by the page re-checking every few seconds.
  */
 
 export type ChannelRow = { id: string; name: string; topic: string; unread: number; lastAt: Date | null };
@@ -26,19 +26,20 @@ export async function getChannels(userId: string): Promise<ChannelRow[]> {
         and ${messages.createdAt} > coalesce(${channelReads.readAt}, 'epoch'))`,
     })
     .from(channels)
+    .innerJoin(channelMembers, and(eq(channelMembers.channelId, channels.id), eq(channelMembers.userId, userId)))
     .leftJoin(channelReads, and(eq(channelReads.channelId, channels.id), eq(channelReads.userId, userId)))
     .where(and(eq(channels.archived, false), eq(channels.kind, "channel")))
     .orderBy(asc(channels.name));
   return rows;
 }
 
-/** Channels anyone can see, plus the direct messages this person is in. */
+/** The channels and direct messages this person is in. */
 function visibleTo(userId: string) {
-  return sql`(${channels.kind} = 'channel' or exists (select 1 from ${channelMembers} where ${channelMembers.channelId} = ${channels.id} and ${channelMembers.userId} = ${userId}))`;
+  return sql`exists (select 1 from ${channelMembers} where ${channelMembers.channelId} = ${channels.id} and ${channelMembers.userId} = ${userId})`;
 }
 
-export async function canSee(userId: string, channel: { id: string; kind: string }) {
-  if (channel.kind !== "dm") return true;
+/** Whether this person is in the channel or direct message. */
+export async function canSee(userId: string, channel: { id: string }) {
   const [m] = await db
     .select({ id: channelMembers.userId })
     .from(channelMembers)
@@ -246,6 +247,21 @@ export async function taskRefs(bodies: string[]): Promise<Record<string, TaskRef
 
 export async function getPeople() {
   return db.select({ id: users.id, name: users.name }).from(users).orderBy(users.name);
+}
+
+/** Everyone who can be added to a channel: active accounts. */
+export async function getActivePeople() {
+  return db.select({ id: users.id, name: users.name }).from(users).where(eq(users.active, true)).orderBy(users.name);
+}
+
+/** Who's in a channel, by name. */
+export async function getMembers(channelId: string) {
+  return db
+    .select({ id: users.id, name: users.name })
+    .from(channelMembers)
+    .innerJoin(users, eq(users.id, channelMembers.userId))
+    .where(eq(channelMembers.channelId, channelId))
+    .orderBy(asc(users.name));
 }
 
 /** People named in a message: "@Ravi" (first name or full name without spaces), "@here"/"@channel" for everyone. */

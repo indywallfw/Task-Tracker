@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { canSee, dmOther, getChannel, getChannelMessages, getPeople, getReads, getThread, markRead, taskRefs, type ChatMessage, type ReadReceipt, type TaskRef } from "@/lib/chat";
+import { canSee, dmOther, getActivePeople, getChannel, getChannelMessages, getMembers, getReads, getThread, markRead, taskRefs, type ChatMessage, type ReadReceipt, type TaskRef } from "@/lib/chat";
 import { Avatar } from "@/components/avatar";
 import { Composer } from "@/components/chat/composer";
 import { MessageBody } from "@/components/chat/message-body";
@@ -9,11 +9,13 @@ import { MessageScroller } from "@/components/chat/live";
 import { OwnMessageTools } from "@/components/chat/message-tools";
 import { LocalTime } from "@/components/chat/local-time";
 import { ReadMark } from "@/components/chat/read-mark";
+import { ChannelMembers } from "@/components/chat/members";
 
 export async function generateMetadata({ params }: PageProps<"/chat/[id]">) {
   const user = await requireUser();
   const { id } = await params;
-  const c = /^[0-9a-f-]{36}$/.test(id) ? await getChannel(id) : null;
+  const found = /^[0-9a-f-]{36}$/.test(id) ? await getChannel(id) : null;
+  const c = found && (await canSee(user.id, found)) ? found : null;
   if (c?.kind === "dm") return { title: (await dmOther(c.id, user.id))?.name ?? "Chat" };
   return { title: c ? `#${c.name}` : "Chat" };
 }
@@ -31,7 +33,14 @@ export default async function ChannelPage({ params, searchParams }: PageProps<"/
   const where = other ? other.name : `#${channel.name}`;
   const threadId = typeof sp.thread === "string" && /^[0-9a-f-]{36}$/.test(sp.thread) ? sp.thread : null;
 
-  const [list, thread, people] = await Promise.all([getChannelMessages(id), threadId ? getThread(threadId) : Promise.resolve([]), getPeople(), markRead(user.id, id)]);
+  const [list, thread, people, team] = await Promise.all([
+    getChannelMessages(id),
+    threadId ? getThread(threadId) : Promise.resolve([]),
+    getMembers(id),
+    other ? Promise.resolve([]) : getActivePeople(),
+    markRead(user.id, id),
+  ]);
+  const inChannel = new Set(people.map((p) => p.id));
   const mine = [...list, ...thread].filter((m) => m.authorId === user.id);
   const [refs, readMap] = await Promise.all([taskRefs([...list, ...thread].map((m) => m.body)), getReads(mine.map((m) => m.id))]);
   const root = thread.find((m) => m.id === threadId && m.parentId === null);
@@ -60,6 +69,15 @@ export default async function ChannelPage({ params, searchParams }: PageProps<"/
               channel.topic && <p className="truncate text-xs text-stone-500">{channel.topic}</p>
             )}
           </div>
+          {!other && (
+            <ChannelMembers
+              channelId={id}
+              members={people}
+              others={team.filter((p) => !inChannel.has(p.id))}
+              meId={user.id}
+              canRemove={channel.createdById === user.id || user.role === "admin"}
+            />
+          )}
         </header>
         <MessageScroller lastId={list.at(-1)?.id ?? null} className="min-h-0 flex-1 overflow-y-auto px-3 py-3 md:px-5">
           {list.length === 0 ? (

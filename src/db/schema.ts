@@ -332,12 +332,12 @@ export const channels = pgTable("channels", {
   topic: text("topic").notNull().default(""),
   createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
   archived: boolean("archived").notNull().default(false),
-  // "channel": open to everyone; "dm": a 1:1 conversation, visible to its two members only
+  // "channel": a named group; "dm": a 1:1 conversation. Either is visible to its members only.
   kind: text("kind").notNull().default("channel"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
-/** Who's in a direct message (channels are open, so they have no members). */
+/** Who's in each channel or direct message; only members can see or post in it. */
 export const channelMembers = pgTable(
   "channel_members",
   {
